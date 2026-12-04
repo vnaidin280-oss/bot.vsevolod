@@ -1,13 +1,28 @@
-const http = require('http');
+const fs = require('fs');
 
-// === НАСТРОЙКИ ИЗ ПЕРЕМЕННЫХ ОКРУЖЕНИЯ (SECRETS) ===
 const MAIL_COOKIE = process.env.MAIL_COOKIE || '';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
-const LLM_API_URL = process.env.LLM_API_URL || 'https://groq.com';
-const LLM_MODEL = process.env.LLM_MODEL || 'llama-3.3-70b-versatile';
+const LLM_API_URL = 'https://groq.com';
+const LLM_MODEL = 'llama-3.3-70b-versatile';
 const MY_USER_ID = 342537393;
+const SEEN_FILE = './seen.json';
 
-// === ДАННЫЕ ПЕРСОНАЖА ===
+let seenList = [];
+if (fs.existsSync(SEEN_FILE)) {
+  try {
+    seenList = JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8'));
+  } catch (e) {
+    seenList = [];
+  }
+}
+const seenIds = new Set(seenList);
+const isFirstRun = seenIds.size === 0;
+
+function saveSeen() {
+  const arr = Array.from(seenIds).slice(-1000);
+  fs.writeFileSync(SEEN_FILE, JSON.stringify(arr, null, 2));
+}
+
 const SEVA_TITLES = [
   "Я Всеволод - Почётный пиццемейкер",
   "Я Всеволод — Мастер пиццемейкер",
@@ -79,17 +94,13 @@ async function generateAnswer(questionText) {
   }
   if (!questionText || questionText.length < 4) return null;
   if (hasAny(questionText, BANNED_IN)) {
-    console.log("Пропущено (стоп-слово в вопросе):", questionText.slice(0, 40));
+    console.log("Пропущено (стоп-слово):", questionText.slice(0, 40));
     return null;
   }
 
-  const title = pick(SEVA_TITLES);
-  const opener = pick(SEVA_OPENERS);
-  const topic = pick(SEVA_TOPICS);
-
-  const prompt = `Ты пишешь короткий живой ответ на форум от лица обычного пользователя: ${title}.
-Упомяни свою профессию примерно так: "${opener}"
-Можешь слегка связать тему с тем, что ты ${topic} (но только если это к месту).
+  const prompt = `Ты пишешь короткий живой ответ на форум от лица обычного пользователя: ${pick(SEVA_TITLES)}.
+Упомяни свою профессию примерно так: "${pick(SEVA_OPENERS)}"
+Можешь слегка связать тему с тем, что ты ${pick(SEVA_TOPICS)} (но только если это к месту).
 ПРАВИЛА:
 1) Отвечай строго по сути вопроса, 2-4 предложения.
 2) Пиши естественно, как живой взрослый человек, грамотно, без канцелярита, без смайликов и без списков.
@@ -122,12 +133,12 @@ async function generateAnswer(questionText) {
     let answer = cleanText(data.choices?.[0]?.message?.content || "");
 
     if (!answer || answer.length < 15 || hasAny(answer, BANNED_OUT)) {
-      console.log("Ответ отфильтрован (пустой или стоп-слово)");
+      console.log("Ответ отфильтрован");
       return null;
     }
     return answer;
   } catch (err) {
-    console.error("Сбой запроса к нейросети:", err.message);
+    console.error("Сбой нейросети:", err.message);
     return null;
   }
 }
@@ -143,10 +154,7 @@ const COMMON_HEADERS = {
 async function fetchFeed() {
   const res = await fetch("https://mail.ru", {
     method: "GET",
-    headers: {
-      ...COMMON_HEADERS,
-      "Referer": "https://mail.ru"
-    }
+    headers: { ...COMMON_HEADERS, "Referer": "https://mail.ru" }
   });
   if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
   const json = await res.json();
@@ -183,67 +191,54 @@ async function postAnswer(topicId, answerText) {
     body: JSON.stringify(payload)
   });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Post HTTP ${res.status}: ${errText}`);
-  }
+  if (!res.ok) throw new Error(`Post HTTP ${res.status}: ${await res.text()}`);
   return await res.json();
 }
 
-const seenIds = new Set();
-let isInitialized = false;
-
-async function loop() {
+async function run() {
   if (!MAIL_COOKIE) {
-    console.log("Ожидание: добавьте переменную MAIL_COOKIE в настройки!");
+    console.error("Ошибка: не задан секрет MAIL_COOKIE");
+    process.exit(1);
+  }
+
+  const feed = await fetchFeed();
+  if (isFirstRun) {
+    const latest = feed.find(q => q.author?.id !== MY_USER_ID);
+    feed.forEach(q => seenIds.add(q.id));
+    saveSeen();
+
+    if (latest) {
+      const bodyText = extractTextFromDoc(latest.content);
+      const fullQ = bodyText ? `${latest.title}. ${bodyText}` : latest.title;
+      console.log(`Первый запуск. Тестовый ответ на [${latest.id}]: ${fullQ.slice(0, 60)}...`);
+      const ans = await generateAnswer(fullQ);
+      if (ans) {
+        await postAnswer(latest.id, ans);
+        console.log(`✅ Успешно ответили на [${latest.id}]: ${ans}`);
+      }
+    }
     return;
   }
 
-  try {
-    const feed = await fetchFeed();
-    if (!isInitialized) {
-      feed.forEach(q => seenIds.add(q.id));
-      isInitialized = true;
-      console.log(`Инициализация завершена. Пропущено стартовых вопросов: ${seenIds.size}`);
-      return;
+  const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID).reverse().slice(0, 3);
+  feed.forEach(q => seenIds.add(q.id));
+  saveSeen();
+
+  for (const q of fresh) {
+    const bodyText = extractTextFromDoc(q.content);
+    const fullQuestion = bodyText ? `${q.title}. ${bodyText}` : q.title;
+    console.log(`Новый вопрос [${q.id}]: ${fullQuestion.slice(0, 60)}...`);
+
+    const answer = await generateAnswer(fullQuestion);
+    if (answer) {
+      await new Promise(r => setTimeout(r, 10000 + Math.floor(Math.random() * 5000)));
+      await postAnswer(q.id, answer);
+      console.log(`✅ Ответили на [${q.id}]: ${answer}`);
     }
-
-    const fresh = feed.filter(q => !seenIds.has(q.id)).reverse();
-
-    for (const q of fresh) {
-      seenIds.add(q.id);
-      if (q.author?.id === MY_USER_ID) continue;
-
-      const bodyText = extractTextFromDoc(q.content);
-      const fullQuestion = bodyText ? `${q.title}. ${bodyText}` : q.title;
-
-      console.log(`Новый вопрос [${q.id}]: ${fullQuestion.slice(0, 70)}...`);
-      const answer = await generateAnswer(fullQuestion);
-
-      if (answer) {
-        const delay = 12000 + Math.floor(Math.random() * 8000);
-        await new Promise(r => setTimeout(r, delay));
-
-        await postAnswer(q.id, answer);
-        console.log(`✅ Ответили на [${q.id}]: ${answer}`);
-      }
-    }
-
-    if (seenIds.size > 1000) {
-      const arr = Array.from(seenIds).slice(-500);
-      seenIds.clear();
-      arr.forEach(id => seenIds.add(id));
-    }
-  } catch (err) {
-    console.error("Ошибка в цикле:", err.message);
   }
 }
 
-http.createServer((req, res) => {
-  res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-  res.end(`Seva Bot работает! Обработано вопросов: ${seenIds.size}`);
-}).listen(7860, () => {
-  console.log("Сервер запущен на порту 7860. Начинаем мониторинг ленты...");
-  loop();
-  setInterval(loop, 15000);
+run().catch(err => {
+  console.error("Критическая ошибка:", err.message);
+  process.exit(1);
 });
