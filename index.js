@@ -240,5 +240,5 @@ async function run() {
       console.log(`✅ Ответили на [${newest.id}]: ${ans}`);
     }
   }
-
+}
 run().catch(err => { console.error("Критическая ошибка:", err.message); process.exit(1); });
