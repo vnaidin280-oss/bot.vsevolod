@@ -8,12 +8,6 @@ const MY_USER_ID = 356023086;
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
 
 let activeCookie = process.env.MAIL_COOKIE || '';
-if (fs.existsSync(SESSION_FILE)) {
-  try {
-    const saved = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
-    if (saved.cookie) activeCookie = saved.cookie;
-  } catch (e) {}
-}
 
 function saveSession() {
   if (activeCookie) {
