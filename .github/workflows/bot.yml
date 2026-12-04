@@ -2,7 +2,7 @@ name: Seva Otvet Bot
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '0 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -23,13 +23,12 @@ jobs:
       - name: Запускаем бота
         env:
           MAIL_COOKIE: ${{ secrets.MAIL_COOKIE }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_API_URL: ${{ secrets.LLM_API_URL }}
         run: node index.js
 
-      - name: Сохраняем историю seen.json
+      - name: Сохраняем историю и сессию
         run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
           git add seen.json session.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update seen.json" && git push)
+          git diff --staged --quiet || git commit -m "Update state"
+          git push
