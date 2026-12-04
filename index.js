@@ -117,29 +117,27 @@ async function refreshSession() {
         }
       }
     } catch (e) {}
-  }
-}
-let cachedZvenoModel = null;
+let zvenoFreeModels = [];
+let zvenoIdx = 0;
 
-async function getFreeZvenoModel() {
-  if (cachedZvenoModel) return cachedZvenoModel;
+async function getAllFreeZvenoModels() {
+  if (zvenoFreeModels.length > 0) return zvenoFreeModels;
   try {
     const res = await fetch("https://" + "api.zveno.ai/v1/models", {
       headers: { "Authorization": `Bearer ${LLM_API_KEY}` }
     });
     if (res.ok) {
       const data = await res.json();
-      const freeModels = (data.data || [])
+      zvenoFreeModels = (data.data || [])
         .map(m => m.id)
         .filter(id => id.endsWith(":free") && !/image|flux|whisper|tts|embed|vision/i.test(id));
-      if (freeModels.length > 0) {
-        cachedZvenoModel = freeModels.find(id => /qwen|llama|deepseek|mistral|gemma|gpt/i.test(id)) || freeModels[0];
-        console.log("Выбрана бесплатная модель Zveno AI:", cachedZvenoModel);
-        return cachedZvenoModel;
-      }
+      console.log(`Найдено бесплатных моделей Zveno AI (${zvenoFreeModels.length}):`, zvenoFreeModels.slice(0, 5).join(", "));
     }
   } catch (e) {}
-  return "liquid/lfm-3-1.7b:free";
+  if (zvenoFreeModels.length === 0) {
+    zvenoFreeModels = ["nvidia/nemotron-3-ultra-550b-a55b:free", "liquid/lfm-3-1.7b:free"];
+  }
+  return zvenoFreeModels;
 }
 
 async function generateAnswer(questionText) {
@@ -156,22 +154,44 @@ async function generateAnswer(questionText) {
 
 Вопрос пользователя: ${questionText}`;
 
-  try {
-    const modelId = await getFreeZvenoModel();
-    const res = await fetch("https://" + "api.zveno.ai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${LLM_API_KEY}`
-      },
-      body: JSON.stringify({
-        model: modelId,
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.75,
-        max_tokens: 220
-      })
-    });
+  const models = await getAllFreeZvenoModels();
+  for (let i = 0; i < models.length; i++) {
+    const modelId = models[(zvenoIdx + i) % models.length];
+    try {
+      const res = await fetch("https://" + "api.zveno.ai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${LLM_API_KEY}`
+        },
+        body: JSON.stringify({
+          model: modelId,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.75,
+          max_tokens: 220
+        })
+      });
 
+      const rawText = await res.text();
+      if (!res.ok) {
+        if (rawText.includes("доля бесплатных запросов")) {
+          console.log("Дневной лимит Zveno AI исчерпан:", rawText.slice(0, 90));
+          return null;
+        }
+        continue;
+      }
+
+      const data = JSON.parse(rawText);
+      const ans = cleanText(data.choices?.[0]?.message?.content || "");
+      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) {
+        zvenoIdx = (zvenoIdx + i + 1) % models.length;
+        return { text: ans, fast: true };
+      }
+    } catch (e) {}
+  }
+
+  return null;
+}
     const rawText = await res.text();
     if (!res.ok) {
       console.log(`Ошибка Zveno AI (${res.status}):`, rawText.slice(0, 120));
