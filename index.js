@@ -119,27 +119,27 @@ async function refreshSession() {
     } catch (e) {}
   }
 }
-let zvenoFreeModels = [];
-let zvenoIdx = 0;
+let ngFreeModels = [];
+let ngIdx = 0;
 
-async function getAllFreeZvenoModels() {
-  if (zvenoFreeModels.length > 0) return zvenoFreeModels;
+async function getFreeNeuralGateModels() {
+  if (ngFreeModels.length > 0) return ngFreeModels;
   try {
-    const res = await fetch("https://" + "api.zveno.ai/v1/models", {
+    const res = await fetch("https://" + "api.neuralgate.ru/v1/models", {
       headers: { "Authorization": `Bearer ${LLM_API_KEY}` }
     });
     if (res.ok) {
       const data = await res.json();
-      zvenoFreeModels = (data.data || [])
+      ngFreeModels = (data.data || [])
         .map(m => m.id)
-        .filter(id => id.endsWith(":free") && !/image|flux|whisper|tts|embed|vision/i.test(id));
-      console.log(`Найдено бесплатных моделей Zveno AI (${zvenoFreeModels.length}):`, zvenoFreeModels.slice(0, 5).join(", "));
+        .filter(id => /free/i.test(id) && !/image|flux|whisper|tts|embed|vision/i.test(id));
+      console.log(`Найдено бесплатных моделей НейроГейт (${ngFreeModels.length}):`, ngFreeModels.slice(0, 5).join(", "));
     }
   } catch (e) {}
-  if (zvenoFreeModels.length === 0) {
-    zvenoFreeModels = ["nvidia/nemotron-3-ultra-550b-a55b:free", "liquid/lfm-3-1.7b:free"];
+  if (ngFreeModels.length === 0) {
+    ngFreeModels = ["qwen/qwen-2.5-7b-instruct:free", "meta-llama/llama-3.1-8b-instruct:free"];
   }
-  return zvenoFreeModels;
+  return ngFreeModels;
 }
 
 async function generateAnswer(questionText) {
@@ -156,11 +156,11 @@ async function generateAnswer(questionText) {
 
 Вопрос пользователя: ${questionText}`;
 
-  const models = await getAllFreeZvenoModels();
+  const models = await getFreeNeuralGateModels();
   for (let i = 0; i < models.length; i++) {
-    const modelId = models[(zvenoIdx + i) % models.length];
+    const modelId = models[(ngIdx + i) % models.length];
     try {
-      const res = await fetch("https://" + "api.zveno.ai/v1/chat/completions", {
+      const res = await fetch("https://" + "api.neuralgate.ru/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -176,21 +176,35 @@ async function generateAnswer(questionText) {
 
       const rawText = await res.text();
       if (!res.ok) {
-        if (rawText.includes("доля бесплатных запросов")) {
-          console.log("Дневной лимит Zveno AI исчерпан:", rawText.slice(0, 90));
-          return null;
-        }
+        console.log(`Ошибка НейроГейт (${modelId}, ${res.status}):`, rawText.slice(0, 90));
         continue;
       }
 
       const data = JSON.parse(rawText);
       const ans = cleanText(data.choices?.[0]?.message?.content || "");
       if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) {
-        zvenoIdx = (zvenoIdx + i + 1) % models.length;
+        ngIdx = (ngIdx + i + 1) % models.length;
         return { text: ans, fast: true };
       }
     } catch (e) {}
   }
+
+  try {
+    const res = await fetch("https://" + "text.pollinations.ai/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: [{ role: "user", content: prompt }],
+        model: "openai",
+        seed: Math.floor(Math.random() * 100000)
+      })
+    });
+    const rawText = await res.text();
+    if (res.ok) {
+      const ans = cleanText(rawText);
+      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) return { text: ans, fast: false };
+    }
+  } catch (e) {}
 
   return null;
 }
@@ -284,8 +298,8 @@ async function run() {
       await postAnswer(q.id, resObj.text);
       answeredCount++;
       console.log(`✅ Ответили на [${q.id}]: ${resObj.text}`);
+      if (!resObj.fast) break;
     }
   }
 }
-
 run().catch(err => { console.error("Критическая ошибка:", err.message); process.exit(1); });
