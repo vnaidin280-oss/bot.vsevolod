@@ -119,7 +119,7 @@ async function generateAnswer(questionText) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         messages: [{ role: "user", content: prompt }],
-        model: "openai",
+        model: "mistral",
         seed: Math.floor(Math.random() * 100000)
       })
     });
@@ -221,7 +221,7 @@ async function run() {
     return;
   }
 
-    const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID).reverse().slice(0, 3);
+    const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID).reverse();
   feed.forEach(q => seenIds.add(q.id));
   saveSeen();
 
