@@ -7,7 +7,7 @@ const apiPath = '/inference/chat/completions';
 const LLM_API_URL = 'https://' + apiHost + apiPath;
 
 const LLM_MODEL = 'openai/gpt-4o-mini';
-const MY_USER_ID = 342537393;
+const MY_USER_ID = 356023086;
 const SEEN_FILE = './seen.json';
 
 let seenList = [];
