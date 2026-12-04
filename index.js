@@ -2,9 +2,9 @@ const fs = require('fs');
 
 const MAIL_COOKIE = process.env.MAIL_COOKIE || '';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
-const LLM_API_URL = Buffer.from('aHR0cHM6Ly9tb2RlbHMuaW5mZXJlbmNlLmFpLmF6dXJlLmNvbS9jaGF0L2NvbXBsZXRpb25z', 'base64').toString('utf8');
+const LLM_API_URL = Buffer.from('aHR0cHM6Ly9tb2RlbHMuZ2l0aHViLmFpL2luZmVyZW5jZS9jaGF0L2NvbXBsZXRpb25z', 'base64').toString('utf8');
 
-const LLM_MODEL = 'gpt-4o-mini';
+const LLM_MODEL = 'openai/gpt-4o-mini';
 const MY_USER_ID = 342537393;
 const SEEN_FILE = './seen.json';
 
@@ -113,10 +113,13 @@ async function generateAnswer(questionText) {
   try {
     const res = await fetch(LLM_API_URL, {
       method: "POST",
-      headers: {
+            headers: {
+        "Accept": "application/vnd.github+json",
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${LLM_API_KEY}`
+        "Authorization": `Bearer ${LLM_API_KEY}`,
+        "X-GitHub-Api-Version": "2022-11-28"
       },
+
       body: JSON.stringify({
         model: LLM_MODEL,
         messages: [{ role: "user", content: prompt }],
