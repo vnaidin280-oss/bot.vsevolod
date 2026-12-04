@@ -74,13 +74,14 @@ function extractTextFromDoc(doc) {
 }
 
 function getHeaders(extra = {}) {
+  const m = activeCookie.match(/Auth-SessionToken=([^;]+)/);
   return {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0",
     "Accept": "*/*",
     "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
     "Origin": "https://" + "otvet.mail.ru",
     "Referer": "https://" + "otvet.mail.ru/",
-    "authorization": "",
+    "Authorization": m ? `Bearer ${m[1]}` : "",
     "Cookie": activeCookie,
     ...extra
   };
