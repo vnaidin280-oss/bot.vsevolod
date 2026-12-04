@@ -90,24 +90,6 @@ function extractTextFromDoc(doc) {
   return parts.join(" ").trim();
 }
 
-let cachedHfModel = null;
-
-async function getWorkingModel() {
-  if (cachedHfModel) return cachedHfModel;
-  try {
-    const res = await fetch('https://' + 'router.huggingface.co/v1/models', {
-      headers: { "Authorization": `Bearer ${LLM_API_KEY}` }
-    });
-    const data = await res.json();
-    const list = (data.data || []).map(m => m.id);
-    cachedHfModel = list.find(id => /qwen|llama|gemma|mistral/i.test(id)) || list[0];
-    console.log("Выбрана рабочая модель HF:", cachedHfModel);
-    return cachedHfModel;
-  } catch (e) {
-    return "Qwen/Qwen3-32B";
-  }
-}
-
 async function generateAnswer(questionText) {
   if (!LLM_API_KEY) {
     console.error("Ошибка: не задан LLM_API_KEY");
@@ -131,8 +113,7 @@ async function generateAnswer(questionText) {
 Вопрос пользователя: ${questionText}`;
 
   try {
-    const modelId = await getWorkingModel();
-    const apiUrl = 'https://' + 'router.huggingface.co/v1/chat/completions';
+    const apiUrl = 'https://' + 'api.mistral.ai/v1/chat/completions';
     const res = await fetch(apiUrl, {
       method: "POST",
       headers: {
@@ -140,7 +121,7 @@ async function generateAnswer(questionText) {
         "Authorization": `Bearer ${LLM_API_KEY}`
       },
       body: JSON.stringify({
-        model: modelId,
+        model: "mistral-small-latest",
         messages: [{ role: "user", content: prompt }],
         temperature: 0.75,
         max_tokens: 220
@@ -149,7 +130,7 @@ async function generateAnswer(questionText) {
 
     const rawText = await res.text();
     if (!res.ok) {
-      console.error("Ошибка API:", res.status, rawText.slice(0, 150));
+      console.error("Ошибка API Mistral:", res.status, rawText.slice(0, 150));
       return null;
     }
 
@@ -166,8 +147,6 @@ async function generateAnswer(questionText) {
     return null;
   }
 }
-
-
 
 const COMMON_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0",
