@@ -117,6 +117,8 @@ async function refreshSession() {
         }
       }
     } catch (e) {}
+  }
+}
 let zvenoFreeModels = [];
 let zvenoIdx = 0;
 
@@ -188,23 +190,6 @@ async function generateAnswer(questionText) {
         return { text: ans, fast: true };
       }
     } catch (e) {}
-  }
-
-  return null;
-}
-    const rawText = await res.text();
-    if (!res.ok) {
-      console.log(`Ошибка Zveno AI (${res.status}):`, rawText.slice(0, 120));
-      return null;
-    }
-
-    const data = JSON.parse(rawText);
-    const ans = cleanText(data.choices?.[0]?.message?.content || "");
-    if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) {
-      return { text: ans, fast: true };
-    }
-  } catch (e) {
-    console.log("Сбой Zveno AI:", e.message);
   }
 
   return null;
