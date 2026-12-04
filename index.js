@@ -7,7 +7,7 @@ const SESSION_FILE = './session.json';
 const MY_USER_ID = 356023086;
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
 
-let activeCookie = process.env.MAIL_COOKIE || '';
+let activeCookie = (process.env.MAIL_COOKIE || '').replace(/[\r\n\x00-\x1F\x7F]+/g, ' ').trim();
 
 function saveSession() {
   if (activeCookie) {
