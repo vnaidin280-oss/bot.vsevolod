@@ -148,12 +148,25 @@ const COMMON_HEADERS = {
 };
 
 async function fetchFeed() {
+  const tokenMatch = MAIL_COOKIE.match(/Auth-SessionToken=([^;]+)/);
+  const authHeader = tokenMatch ? `Bearer ${tokenMatch[1]}` : '';
+
   const url = "https://" + "otvet.mail.ru/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0";
-  const res = await fetch(url, { headers: COMMON_HEADERS });
+  const res = await fetch(url, {
+    headers: {
+      ...COMMON_HEADERS,
+      "Authorization": authHeader,
+      "X-Forwarded-For": "95.105.64.12",
+      "X-Real-IP": "95.105.64.12"
+    }
+  });
   if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
   const data = await res.json();
   const items = data.items || data.topics || [];
   console.log(`Загружено постов из ленты: ${items.length}`);
+  if (items.length === 0) {
+    console.log("Ответ сервера:", JSON.stringify(data).slice(0, 200));
+  }
   return items;
 }
 
