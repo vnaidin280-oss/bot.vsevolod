@@ -142,30 +142,12 @@ async function generateAnswer(questionText) {
       return null;
     }
     return answer;
-  } catch (err) {
+    } catch (err) {
     console.error("Сбой Qwen:", err.message);
     return null;
   }
-
-
-    const rawText = await res.text();
-    if (!res.ok) {
-      console.error("Ошибка API нейросети:", res.status, rawText.slice(0, 120));
-      return null;
-    }
-
-    let answer = cleanText(rawText);
-    if (!answer || answer.length < 15 || hasAny(answer, BANNED_OUT)) {
-      console.log("Ответ отфильтрован:", answer.slice(0, 50));
-      return null;
-    }
-    return answer;
-  } catch (err) {
-    console.error("Сбой нейросети:", err.message);
-    return null;
-  }
-
 }
+
 
 const COMMON_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0",
