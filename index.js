@@ -112,17 +112,41 @@ async function generateAnswer(questionText) {
 
 Вопрос пользователя: ${questionText}`;
 
-  try {
-    const apiUrl = 'https://' + 'text.pollinations.ai/';
+   try {
+    const apiUrl = 'https://' + 'router.huggingface.co/v1/chat/completions';
     const res = await fetch(apiUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${LLM_API_KEY}`
+      },
       body: JSON.stringify({
+        model: "Qwen/Qwen2.5-72B-Instruct",
         messages: [{ role: "user", content: prompt }],
-        model: "mistral",
-        seed: Math.floor(Math.random() * 100000)
+        temperature: 0.75,
+        max_tokens: 220
       })
     });
+
+    const rawText = await res.text();
+    if (!res.ok) {
+      console.error("Ошибка API Qwen:", res.status, rawText.slice(0, 150));
+      return null;
+    }
+
+    const data = JSON.parse(rawText);
+    let answer = cleanText(data.choices?.[0]?.message?.content || "");
+
+    if (!answer || answer.length < 15 || hasAny(answer, BANNED_OUT)) {
+      console.log("Ответ отфильтрован");
+      return null;
+    }
+    return answer;
+  } catch (err) {
+    console.error("Сбой Qwen:", err.message);
+    return null;
+  }
+
 
     const rawText = await res.text();
     if (!res.ok) {
