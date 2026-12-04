@@ -95,8 +95,9 @@ async function refreshSession() {
 
   const tries = [
     { url: `${host}/api/auth/refresh`, method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) },
-    { url: `${host}/api/user/refresh`, method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) },
-    { url: `${host}/api/user/me`, method: "GET" },
+    { url: `${host}/api/auth/mailru`, method: "POST", body: JSON.stringify({}) },
+    { url: `${host}/api/auth/login`, method: "POST", body: JSON.stringify({ provider: "mailru" }) },
+    { url: `${host}/api/auth/session`, method: "GET" },
     { url: `${host}/`, method: "GET" }
   ];
 
@@ -110,7 +111,7 @@ async function refreshSession() {
       mergeCookies(res);
       if (res.ok && t.method === "POST") {
         const data = await res.json().catch(() => null);
-        const newTok = data?.result?.session_token || data?.session_token || data?.access_token;
+        const newTok = data?.result?.session_token || data?.result?.access_token || data?.session_token || data?.access_token;
         if (newTok) {
           activeCookie = activeCookie.replace(/(^|;\s*)Auth-SessionToken=[^;]*/, `$1Auth-SessionToken=${newTok}`);
         }
