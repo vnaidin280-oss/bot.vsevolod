@@ -162,7 +162,7 @@ async function fetchFeed() {
   });
   if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
   const data = await res.json();
-  const items = data.items || data.topics || [];
+const items = data.result?.feed || data.items || data.topics || [];
   console.log(`Загружено постов из ленты: ${items.length}`);
   if (items.length === 0) {
     console.log("Ответ сервера:", JSON.stringify(data).slice(0, 200));
