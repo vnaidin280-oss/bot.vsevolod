@@ -1,8 +1,11 @@
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 const fs = require('fs');
+const crypto = require('crypto');
 
 const SEEN_FILE = './seen.json';
 const SESSION_FILE = './session.json';
 const MY_USER_ID = 356023086;
+const LLM_API_KEY = process.env.LLM_API_KEY || '';
 
 let activeCookie = process.env.MAIL_COOKIE || '';
 if (fs.existsSync(SESSION_FILE)) {
@@ -99,6 +102,38 @@ function mergeCookies(res) {
   }
   if (changed) saveSession();
 }
+let gigaToken = "";
+let gigaExpiresAt = 0;
+
+async function getGigaChatToken() {
+  if (gigaToken && Date.now() < gigaExpiresAt - 60000) return gigaToken;
+  if (!LLM_API_KEY) return null;
+
+  try {
+    const res = await fetch("https://" + "ngw.devices.sberbank.ru:9443/api/v2/oauth", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json",
+        "RqUID": crypto.randomUUID(),
+        "Authorization": `Basic ${LLM_API_KEY}`
+      },
+      body: "scope=GIGACHAT_API_PERS"
+    });
+    if (res.ok) {
+      const data = await res.json();
+      gigaToken = data.access_token;
+      gigaExpiresAt = data.expires_at || (Date.now() + 25 * 60 * 1000);
+      return gigaToken;
+    } else {
+      console.log("Ошибка авторизации GigaChat:", res.status, await res.text());
+    }
+  } catch (e) {
+    console.log("Сбой OAuth GigaChat:", e.message);
+  }
+  return null;
+}
+
 async function generateAnswer(questionText) {
   if (!questionText || questionText.length < 4 || hasAny(questionText, BANNED_IN)) return null;
 
@@ -113,6 +148,35 @@ async function generateAnswer(questionText) {
 
 Вопрос пользователя: ${questionText}`;
 
+  const token = await getGigaChatToken();
+  if (token) {
+    try {
+      const res = await fetch("https://" + "gigachat.devices.sberbank.ru/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          model: "GigaChat",
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.75,
+          max_tokens: 220
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const ans = cleanText(data.choices?.[0]?.message?.content || "");
+        if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) {
+          return { text: ans, fast: true };
+        }
+      } else {
+        console.log("Ошибка ответа GigaChat:", res.status, await res.text());
+      }
+    } catch (e) {}
+  }
+
   try {
     const res = await fetch("https://" + "text.pollinations.ai/", {
       method: "POST",
@@ -126,9 +190,7 @@ async function generateAnswer(questionText) {
     const rawText = await res.text();
     if (res.ok) {
       const ans = cleanText(rawText);
-      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) return ans;
-    } else {
-      console.log(`Лимит API (${res.status})`);
+      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) return { text: ans, fast: false };
     }
   } catch (e) {}
 
@@ -172,13 +234,13 @@ async function run() {
   if (!activeCookie) { console.error("Не задан MAIL_COOKIE"); process.exit(1); }
   saveSession();
 
-  const stopAt = Date.now() + 50 * 60 * 1000;
-  let lastGenTime = 0;
+  const stopAt = Date.now() + 28 * 60 * 1000;
+  let lastSlowTime = 0;
 
   const initialFeed = await fetchFeed();
   initialFeed.forEach(q => seenIds.add(q.id));
   saveSeen();
-  console.log("Старые посты пропущены. Ждём только новые в реальном времени...");
+  console.log("Бот в эфире с GigaChat! Ждём только новые посты в реальном времени...");
 
   while (Date.now() < stopAt) {
     try {
@@ -194,25 +256,23 @@ async function run() {
         const fullQ = bodyText ? `${q.title}. ${bodyText}` : q.title;
         if (hasAny(fullQ, BANNED_IN)) continue;
 
-        const waitMs = Math.max(0, 46000 - (Date.now() - lastGenTime));
-        if (waitMs > 0) {
-          await new Promise(r => setTimeout(r, waitMs));
-        }
-
         console.log(`Новый вопрос [${q.id}]: ${fullQ.slice(0, 60)}...`);
-        const ans = await generateAnswer(fullQ);
-        lastGenTime = Date.now();
-
-        if (ans) {
-          await postAnswer(q.id, ans);
-          console.log(`✅ Ответили на [${q.id}]: ${ans}`);
+        const resObj = await generateAnswer(fullQ);
+        if (resObj) {
+          if (!resObj.fast) {
+            const waitMs = Math.max(0, 46000 - (Date.now() - lastSlowTime));
+            if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
+            lastSlowTime = Date.now();
+          }
+          await postAnswer(q.id, resObj.text);
+          console.log(`✅ Ответили на [${q.id}]: ${resObj.text}`);
         }
       }
     } catch (e) {
-      console.log("Временный сбой цикла:", e.message);
+      console.log("Временный сбой:", e.message);
     }
 
-    await new Promise(r => setTimeout(r, 15000));
+    await new Promise(r => setTimeout(r, 3000));
   }
 }
 
