@@ -23,7 +23,6 @@ if (fs.existsSync(SEEN_FILE)) {
   try { seenList = JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')); } catch (e) { seenList = []; }
 }
 const seenIds = new Set(seenList);
-const isFirstRun = seenIds.size === 0;
 
 function saveSeen() {
   fs.writeFileSync(SEEN_FILE, JSON.stringify(Array.from(seenIds).slice(-1000), null, 2));
@@ -134,7 +133,7 @@ async function generateAnswer(questionText) {
   } catch (e) {}
 
   return null;
-} 
+}
 
 async function fetchFeed() {
   const url = "https://" + "otvet.mail.ru/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0";
@@ -142,9 +141,7 @@ async function fetchFeed() {
   mergeCookies(res);
   if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
   const data = await res.json();
-  const items = data.result?.feed || data.items || [];
-  console.log(`Загружено постов из ленты: ${items.length}`);
-  return items;
+  return data.result?.feed || data.items || [];
 }
 
 async function postAnswer(topicId, answerText) {
@@ -174,42 +171,48 @@ async function postAnswer(topicId, answerText) {
 async function run() {
   if (!activeCookie) { console.error("Не задан MAIL_COOKIE"); process.exit(1); }
   saveSession();
-  const feed = await fetchFeed();
 
-  const sorted = [...feed].sort((a, b) => Number(b.id) - Number(a.id));
+  const stopAt = Date.now() + 50 * 60 * 1000;
+  let lastGenTime = 0;
 
-  if (isFirstRun) {
-    const latest = sorted.find(q => q.author?.id !== MY_USER_ID);
-    sorted.forEach(q => seenIds.add(q.id));
-    saveSeen();
-    if (latest) {
-      const bodyText = extractTextFromDoc(latest.content);
-      const fullQ = bodyText ? `${latest.title}. ${bodyText}` : latest.title;
-      const ans = await generateAnswer(fullQ);
-      if (ans) {
-        await postAnswer(latest.id, ans);
-        console.log(`✅ Ответили на [${latest.id}]: ${ans}`);
-      }
-    }
-    return;
-  }
-
-  const fresh = sorted.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID);
-  sorted.forEach(q => seenIds.add(q.id));
+  const initialFeed = await fetchFeed();
+  initialFeed.forEach(q => seenIds.add(q.id));
   saveSeen();
+  console.log("Старые посты пропущены. Ждём только новые в реальном времени...");
 
-  for (const q of fresh) {
-    const bodyText = extractTextFromDoc(q.content);
-    const fullQ = bodyText ? `${q.title}. ${bodyText}` : q.title;
-    if (hasAny(fullQ, BANNED_IN)) continue;
+  while (Date.now() < stopAt) {
+    try {
+      const feed = await fetchFeed();
+      const sorted = [...feed].sort((a, b) => Number(b.id) - Number(a.id));
+      const fresh = sorted.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID);
 
-    console.log(`Новый вопрос [${q.id}]: ${fullQ.slice(0, 60)}...`);
-    const ans = await generateAnswer(fullQ);
-    if (ans) {
-      await postAnswer(q.id, ans);
-      console.log(`✅ Ответили на [${q.id}]: ${ans}`);
-      break;
+      sorted.forEach(q => seenIds.add(q.id));
+      if (fresh.length > 0) saveSeen();
+
+      for (const q of fresh) {
+        const bodyText = extractTextFromDoc(q.content);
+        const fullQ = bodyText ? `${q.title}. ${bodyText}` : q.title;
+        if (hasAny(fullQ, BANNED_IN)) continue;
+
+        const waitMs = Math.max(0, 46000 - (Date.now() - lastGenTime));
+        if (waitMs > 0) {
+          await new Promise(r => setTimeout(r, waitMs));
+        }
+
+        console.log(`Новый вопрос [${q.id}]: ${fullQ.slice(0, 60)}...`);
+        const ans = await generateAnswer(fullQ);
+        lastGenTime = Date.now();
+
+        if (ans) {
+          await postAnswer(q.id, ans);
+          console.log(`✅ Ответили на [${q.id}]: ${ans}`);
+        }
+      }
+    } catch (e) {
+      console.log("Временный сбой цикла:", e.message);
     }
+
+    await new Promise(r => setTimeout(r, 15000));
   }
 }
 
