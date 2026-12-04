@@ -156,39 +156,25 @@ async function generateAnswer(questionText) {
 
 Вопрос пользователя: ${questionText}`;
 
-  const models = await getFreeNeuralGateModels();
-  for (let i = 0; i < models.length; i++) {
-    const modelId = models[(ngIdx + i) % models.length];
-    try {
-      const res = await fetch("https://" + "api.neuralgate.ru/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${LLM_API_KEY}`
-        },
-        body: JSON.stringify({
-          model: modelId,
-          messages: [{ role: "user", content: prompt }],
-          temperature: 0.75,
-          max_tokens: 220
-        })
-      });
+  try {
+    const res = await fetch("https://" + "text.pollinations.ai/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: [{ role: "user", content: prompt }],
+        model: "openai",
+        seed: Math.floor(Math.random() * 100000)
+      })
+    });
+    const rawText = await res.text();
+    if (res.ok) {
+      const ans = cleanText(rawText);
+      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) return { text: ans, fast: false };
+    }
+  } catch (e) {}
 
-      const rawText = await res.text();
-      if (!res.ok) {
-        console.log(`Ошибка НейроГейт (${modelId}, ${res.status}):`, rawText.slice(0, 90));
-        continue;
-      }
-
-      const data = JSON.parse(rawText);
-      const ans = cleanText(data.choices?.[0]?.message?.content || "");
-      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) {
-        ngIdx = (ngIdx + i + 1) % models.length;
-        return { text: ans, fast: true };
-      }
-    } catch (e) {}
-  }
-
+  return null;
+}
   try {
     const res = await fetch("https://" + "text.pollinations.ai/", {
       method: "POST",
