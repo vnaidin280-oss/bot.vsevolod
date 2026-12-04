@@ -234,7 +234,7 @@ async function run() {
 
     const answer = await generateAnswer(fullQuestion);
     if (answer) {
-      await new Promise(r => setTimeout(r, 10000 + Math.floor(Math.random() * 5000)));
+      await new Promise(r => setTimeout(r, 2000 + Math.floor(Math.random() * 1500)));
       await postAnswer(q.id, answer);
       console.log(`✅ Ответили на [${q.id}]: ${answer}`);
     }
