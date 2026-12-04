@@ -1,7 +1,6 @@
 const fs = require('fs');
 
 let activeCookie = process.env.MAIL_COOKIE || '';
-const LLM_API_KEY = process.env.LLM_API_KEY || '';
 const MY_USER_ID = 356023086;
 const SEEN_FILE = './seen.json';
 
@@ -119,29 +118,6 @@ async function refreshSession() {
     } catch (e) {}
   }
 }
-let ngFreeModels = [];
-let ngIdx = 0;
-
-async function getFreeNeuralGateModels() {
-  if (ngFreeModels.length > 0) return ngFreeModels;
-  try {
-    const res = await fetch("https://" + "api.neuralgate.ru/v1/models", {
-      headers: { "Authorization": `Bearer ${LLM_API_KEY}` }
-    });
-    if (res.ok) {
-      const data = await res.json();
-      ngFreeModels = (data.data || [])
-        .map(m => m.id)
-        .filter(id => /free/i.test(id) && !/image|flux|whisper|tts|embed|vision/i.test(id));
-      console.log(`Найдено бесплатных моделей НейроГейт (${ngFreeModels.length}):`, ngFreeModels.slice(0, 5).join(", "));
-    }
-  } catch (e) {}
-  if (ngFreeModels.length === 0) {
-    ngFreeModels = ["qwen/qwen-2.5-7b-instruct:free", "meta-llama/llama-3.1-8b-instruct:free"];
-  }
-  return ngFreeModels;
-}
-
 async function generateAnswer(questionText) {
   if (!questionText || questionText.length < 4 || hasAny(questionText, BANNED_IN)) return null;
 
@@ -169,26 +145,9 @@ async function generateAnswer(questionText) {
     const rawText = await res.text();
     if (res.ok) {
       const ans = cleanText(rawText);
-      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) return { text: ans, fast: false };
-    }
-  } catch (e) {}
-
-  return null;
-}
-  try {
-    const res = await fetch("https://" + "text.pollinations.ai/", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: prompt }],
-        model: "openai",
-        seed: Math.floor(Math.random() * 100000)
-      })
-    });
-    const rawText = await res.text();
-    if (res.ok) {
-      const ans = cleanText(rawText);
-      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) return { text: ans, fast: false };
+      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) return ans;
+    } else {
+      console.log(`Лимит API (${res.status})`);
     }
   } catch (e) {}
 
@@ -255,10 +214,10 @@ async function run() {
     if (latest) {
       const bodyText = extractTextFromDoc(latest.content);
       const fullQ = bodyText ? `${latest.title}. ${bodyText}` : latest.title;
-      const resObj = await generateAnswer(fullQ);
-      if (resObj) {
-        await postAnswer(latest.id, resObj.text);
-        console.log(`✅ Ответили на [${latest.id}]: ${resObj.text}`);
+      const ans = await generateAnswer(fullQ);
+      if (ans) {
+        await postAnswer(latest.id, ans);
+        console.log(`✅ Ответили на [${latest.id}]: ${ans}`);
       }
     }
     return;
@@ -268,23 +227,17 @@ async function run() {
   sorted.forEach(q => seenIds.add(q.id));
   saveSeen();
 
-  let answeredCount = 0;
   for (const q of fresh) {
     const bodyText = extractTextFromDoc(q.content);
     const fullQ = bodyText ? `${q.title}. ${bodyText}` : q.title;
     if (hasAny(fullQ, BANNED_IN)) continue;
 
-    if (answeredCount > 0) {
-      await new Promise(r => setTimeout(r, 3000));
-    }
-
     console.log(`Новый вопрос [${q.id}]: ${fullQ.slice(0, 60)}...`);
-    const resObj = await generateAnswer(fullQ);
-    if (resObj) {
-      await postAnswer(q.id, resObj.text);
-      answeredCount++;
-      console.log(`✅ Ответили на [${q.id}]: ${resObj.text}`);
-      if (!resObj.fast) break;
+    const ans = await generateAnswer(fullQ);
+    if (ans) {
+      await postAnswer(q.id, ans);
+      console.log(`✅ Ответили на [${q.id}]: ${ans}`);
+      break;
     }
   }
 }
