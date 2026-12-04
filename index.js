@@ -69,7 +69,6 @@ const SEVA_TOPICS = [
   "уверен, что каждый чих на Земле вызывает лёгкое землетрясение на спутнике Юпитера Европе 💥☄️",
   "считаю, что магнитные бури возникают, когда космические киты трутся спинами о земную ионосферу 🐋🌌"
 ];
-
 const BANNED_IN = ["макс", "max", "мессенджер", "телеграм", "telegram", "tg", "вк", "vk", "ватсап", "whatsapp", "вайбер", "viber"];
 const BANNED_OUT = ["макс", "max", "мессенджер", "телеграм", "telegram", "вк", "vk", "ватсап", "whatsapp", "вайбер", "viber", "бот", "нейросет", "ии"];
 
@@ -151,6 +150,7 @@ async function refreshSession() {
     } catch (e) {}
   }
 }
+
 let gigaToken = "";
 let gigaExpiresAt = 0;
 
@@ -182,7 +182,6 @@ async function getGigaChatToken() {
   }
   return null;
 }
-
 async function generateAnswer(questionText) {
   if (!questionText || questionText.length < 4 || hasAny(questionText, BANNED_IN)) return null;
 
@@ -248,7 +247,7 @@ async function generateAnswer(questionText) {
 }
 
 async function fetchFeed() {
-  const url = `https://mail.ru{Date.now()}`;
+  const url = "https://" + "otvet.mail.ru/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0&_t=" + Date.now();
   const res = await fetch(url, {
     headers: getHeaders({
       "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -299,9 +298,13 @@ async function run() {
   const stopAt = Date.now() + 28 * 60 * 1000;
   let lastSlowTime = 0;
 
-  const initialFeed = await fetchFeed();
-  initialFeed.forEach(q => seenIds.add(q.id));
-  saveSeen();
+  try {
+    const initialFeed = await fetchFeed();
+    initialFeed.forEach(q => seenIds.add(q.id));
+    saveSeen();
+  } catch (e) {
+    console.log("Первый запрос сбойнул:", e.cause?.message || e.message);
+  }
   console.log("Бот в эфире с GigaChat! Ждём только новые посты в реальном времени...");
 
   while (Date.now() < stopAt) {
@@ -331,11 +334,11 @@ async function run() {
         }
       }
     } catch (e) {
-      console.log("Временный сбой:", e.message);
+      console.log("Временный сбой:", e.cause?.message || e.message);
     }
 
     await new Promise(r => setTimeout(r, 3000));
   }
 }
 
-run().catch(err => { console.error("Критическая ошибка:", err.message); process.exit(1); });
+run().catch(err => { console.error("Критическая ошибка:", err.cause?.message || err.message); process.exit(1); });
