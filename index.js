@@ -103,6 +103,39 @@ function mergeCookies(res) {
   }
   if (changed) saveSession();
 }
+
+async function refreshSession() {
+  const host = "https://" + "otvet.mail.ru";
+  const refMatch = activeCookie.match(/Auth-RefreshToken=([^;]+)/);
+  const refreshToken = refMatch ? refMatch[1] : '';
+
+  const tries = [
+    { url: `${host}/api/auth/refresh`, method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) },
+    { url: `${host}/api/auth/mailru`, method: "POST", body: JSON.stringify({}) },
+    { url: `${host}/api/auth/login`, method: "POST", body: JSON.stringify({ provider: "mailru" }) },
+    { url: `${host}/api/auth/session`, method: "GET" },
+    { url: `${host}/`, method: "GET" }
+  ];
+
+  for (const t of tries) {
+    try {
+      const res = await fetch(t.url, {
+        method: t.method,
+        headers: getHeaders(t.body ? { "Content-Type": "application/json" } : {}),
+        body: t.body
+      });
+      mergeCookies(res);
+      if (res.ok && t.method === "POST") {
+        const data = await res.json().catch(() => null);
+        const newTok = data?.result?.session_token || data?.result?.access_token || data?.session_token || data?.access_token;
+        if (newTok) {
+          activeCookie = activeCookie.replace(/(^|;\s*)Auth-SessionToken=[^;]*/, `$1Auth-SessionToken=${newTok}`);
+          saveSession();
+        }
+      }
+    } catch (e) {}
+  }
+}
 let gigaToken = "";
 let gigaExpiresAt = 0;
 
@@ -216,7 +249,7 @@ async function postAnswer(topicId, answerText) {
     mentions: [],
     topic_id: Number(topicId)
   };
-  const res = await fetch(`${host}/api/topic/answers`, {
+  const makeReq = () => fetch(`${host}/api/topic/answers`, {
     method: "POST",
     headers: getHeaders({
       "Content-Type": "application/json",
@@ -226,6 +259,12 @@ async function postAnswer(topicId, answerText) {
     }),
     body: JSON.stringify(payload)
   });
+
+  let res = await makeReq();
+  if (res.status === 401) {
+    await refreshSession();
+    res = await makeReq();
+  }
   mergeCookies(res);
   if (!res.ok) throw new Error(`Post HTTP ${res.status}: ${await res.text()}`);
   return await res.json();
@@ -233,6 +272,7 @@ async function postAnswer(topicId, answerText) {
 
 async function run() {
   if (!activeCookie) { console.error("Не задан MAIL_COOKIE"); process.exit(1); }
+  await refreshSession();
   saveSession();
 
   const stopAt = Date.now() + 28 * 60 * 1000;
