@@ -2,11 +2,6 @@ const fs = require('fs');
 
 const MAIL_COOKIE = process.env.MAIL_COOKIE || '';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
-const apiHost = 'models.' + 'github.ai';
-const apiPath = '/inference/chat/completions';
-const LLM_API_URL = 'https://' + apiHost + apiPath;
-
-const LLM_MODEL = 'openai/gpt-4o-mini';
 const MY_USER_ID = 356023086;
 const SEEN_FILE = './seen.json';
 
@@ -90,9 +85,6 @@ function extractTextFromDoc(doc) {
   return parts.join(" ").trim();
 }
 
-const FREE_MODELS = ["openai", "openai-fast", "deepseek", "qwen-coder"];
-let modelIndex = 0;
-
 async function generateAnswer(questionText) {
   if (!questionText || questionText.length < 4) return null;
   if (hasAny(questionText, BANNED_IN)) {
@@ -111,33 +103,56 @@ async function generateAnswer(questionText) {
 
 Вопрос пользователя: ${questionText}`;
 
-  for (let attempt = 0; attempt < FREE_MODELS.length; attempt++) {
-    const modelName = FREE_MODELS[(modelIndex + attempt) % FREE_MODELS.length];
-    try {
-      const apiUrl = 'https://' + 'text.pollinations.ai/';
-      const res = await fetch(apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: [{ role: "user", content: prompt }],
-          model: modelName,
-          seed: Math.floor(Math.random() * 100000)
-        })
-      });
+  try {
+    const apiUrl = 'https://' + 'text.pollinations.ai/';
+    const headers = { "Content-Type": "application/json" };
+    if (LLM_API_KEY && !LLM_API_KEY.startsWith('mstrl_') && !LLM_API_KEY.startsWith('hf_') && !LLM_API_KEY.startsWith('github_pat_')) {
+      headers["Authorization"] = `Bearer ${LLM_API_KEY}`;
+    }
 
-      const rawText = await res.text();
-      if (!res.ok) continue;
+    const res = await fetch(apiUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        messages: [{ role: "user", content: prompt }],
+        model: "openai",
+        seed: Math.floor(Math.random() * 100000)
+      })
+    });
 
-      let answer = cleanText(rawText);
-      if (answer && answer.length >= 15 && !hasAny(answer, BANNED_OUT)) {
-        modelIndex = (modelIndex + attempt + 1) % FREE_MODELS.length;
-        return answer;
-      }
-    } catch (err) {}
+    const rawText = await res.text();
+    if (!res.ok) {
+      console.log(`Лимит или ошибка API (${res.status}):`, rawText.slice(0, 80));
+      return null;
+    }
+
+    let answer = cleanText(rawText);
+    if (!answer || answer.length < 15 || hasAny(answer, BANNED_OUT)) {
+      console.log("Ответ отфильтрован");
+      return null;
+    }
+    return answer;
+  } catch (err) {
+    console.error("Сбой нейросети:", err.message);
+    return null;
   }
+}
 
-  console.log("Не удалось получить быстрый ответ для:", questionText.slice(0, 40));
-  return null;
+const COMMON_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0",
+  "Accept": "*/*",
+  "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+  "Origin": "https://" + "otvet.mail.ru",
+  "Referer": "https://" + "otvet.mail.ru/",
+  "Cookie": MAIL_COOKIE
+};
+
+async function fetchFeed() {
+  const url = "https://" + "otvet.mail.ru/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0";
+  const res = await fetch(url, { headers: COMMON_HEADERS });
+  if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
+  const data = await res.json();
+  return data.items || [];
 }
 
 async function postAnswer(topicId, answerText) {
@@ -200,7 +215,7 @@ async function run() {
     return;
   }
 
-    const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID).reverse();
+  const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID).reverse();
   feed.forEach(q => seenIds.add(q.id));
   saveSeen();
 
