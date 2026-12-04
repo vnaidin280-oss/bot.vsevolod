@@ -20,11 +20,13 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Запускаем бота
+           - name: Запускаем бота
         env:
           MAIL_COOKIE: ${{ secrets.MAIL_COOKIE }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_URL: ${{ secrets.LLM_API_URL }}
         run: node index.js
+
 
       - name: Сохраняем историю seen.json
         run: |
