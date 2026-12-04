@@ -141,23 +141,6 @@ async function generateAnswer(questionText) {
     return null;
   }
 
-    if (!res.ok) {
-      console.error("Ошибка API нейросети:", res.status, await res.text());
-      return null;
-    }
-
-    const data = await res.json();
-    let answer = cleanText(data.choices?.[0]?.message?.content || "");
-
-    if (!answer || answer.length < 15 || hasAny(answer, BANNED_OUT)) {
-      console.log("Ответ отфильтрован");
-      return null;
-    }
-    return answer;
-  } catch (err) {
-    console.error("Сбой нейросети:", err.message);
-    return null;
-  }
 }
 
 const COMMON_HEADERS = {
