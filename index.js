@@ -224,21 +224,21 @@ async function run() {
     return;
   }
 
-  const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID).reverse();
+   const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID);
   feed.forEach(q => seenIds.add(q.id));
   saveSeen();
 
-  for (const q of fresh) {
-    const bodyText = extractTextFromDoc(q.content);
-    const fullQ = bodyText ? `${q.title}. ${bodyText}` : q.title;
-    console.log(`Новый вопрос [${q.id}]: ${fullQ.slice(0, 60)}...`);
+  const newest = fresh[0];
+  if (newest) {
+    const bodyText = extractTextFromDoc(newest.content);
+    const fullQ = bodyText ? `${newest.title}. ${bodyText}` : newest.title;
+    console.log(`Самый свежий вопрос [${newest.id}]: ${fullQ.slice(0, 60)}...`);
     const ans = await generateAnswer(fullQ);
     if (ans) {
       await new Promise(r => setTimeout(r, 2000 + Math.floor(Math.random() * 1000)));
-      await postAnswer(q.id, ans);
-      console.log(`✅ Ответили на [${q.id}]: ${ans}`);
+      await postAnswer(newest.id, ans);
+      console.log(`✅ Ответили на [${newest.id}]: ${ans}`);
     }
   }
-}
 
 run().catch(err => { console.error("Критическая ошибка:", err.message); process.exit(1); });
