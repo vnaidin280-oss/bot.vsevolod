@@ -2,7 +2,9 @@ const fs = require('fs');
 
 const MAIL_COOKIE = process.env.MAIL_COOKIE || '';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
-const LLM_API_URL = Buffer.from('aHR0cHM6Ly9tb2RlbHMuZ2l0aHViLmFpL2luZmVyZW5jZS9jaGF0L2NvbXBsZXRpb25z', 'base64').toString('utf8');
+const apiHost = 'models.' + 'github.ai';
+const apiPath = '/inference/chat/completions';
+const LLM_API_URL = 'https://' + apiHost + apiPath;
 
 const LLM_MODEL = 'openai/gpt-4o-mini';
 const MY_USER_ID = 342537393;
@@ -63,7 +65,7 @@ function pick(arr) {
 
 function hasAny(text, list) {
   const low = (text || "").toLowerCase();
-  return list.some(w => low.includes(w));
+  return list.some(w => new RegExp(`(^|[^а-яёa-z0-9])${w}([^а-яёa-z0-9]|$)`, 'i').test(low));
 }
 
 function cleanText(text) {
