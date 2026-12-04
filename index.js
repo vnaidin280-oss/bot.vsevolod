@@ -125,7 +125,28 @@ const GH_MODELS = [
   "mistral-ai/mistral-small-2503",
   "deepseek/deepseek-v3-0324"
 ];
-let ghIdx = 0;
+let cachedZvenoModel = null;
+
+async function getFreeZvenoModel() {
+  if (cachedZvenoModel) return cachedZvenoModel;
+  try {
+    const res = await fetch("https://" + "api.zveno.ai/v1/models", {
+      headers: { "Authorization": `Bearer ${LLM_API_KEY}` }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const freeModels = (data.data || [])
+        .map(m => m.id)
+        .filter(id => id.endsWith(":free") && !/image|flux|whisper|tts|embed|vision/i.test(id));
+      if (freeModels.length > 0) {
+        cachedZvenoModel = freeModels.find(id => /qwen|llama|deepseek|mistral|gemma|gpt/i.test(id)) || freeModels[0];
+        console.log("Выбрана бесплатная модель Zveno AI:", cachedZvenoModel);
+        return cachedZvenoModel;
+      }
+    }
+  } catch (e) {}
+  return "liquid/lfm-3-1.7b:free";
+}
 
 async function generateAnswer(questionText) {
   if (!questionText || questionText.length < 4 || hasAny(questionText, BANNED_IN)) return null;
@@ -141,36 +162,39 @@ async function generateAnswer(questionText) {
 
 Вопрос пользователя: ${questionText}`;
 
-  if (LLM_API_KEY && LLM_API_KEY.startsWith("github_pat_")) {
-    for (let i = 0; i < GH_MODELS.length; i++) {
-      const model = GH_MODELS[(ghIdx + i) % GH_MODELS.length];
-      try {
-        const res = await fetch("https://" + "models.github.ai/inference/chat/completions", {
-          method: "POST",
-          headers: {
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${LLM_API_KEY}`,
-            "X-GitHub-Api-Version": "2022-11-28"
-          },
-          body: JSON.stringify({
-            model,
-            messages: [{ role: "user", content: prompt }],
-            temperature: 0.75,
-            max_tokens: 220
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const ans = cleanText(data.choices?.[0]?.message?.content || "");
-          if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) {
-            ghIdx = (ghIdx + i + 1) % GH_MODELS.length;
-            return { text: ans, fast: true };
-          }
-        }
-      } catch (e) {}
+  try {
+    const modelId = await getFreeZvenoModel();
+    const res = await fetch("https://" + "api.zveno.ai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${LLM_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: modelId,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.75,
+        max_tokens: 220
+      })
+    });
+
+    const rawText = await res.text();
+    if (!res.ok) {
+      console.log(`Ошибка Zveno AI (${res.status}):`, rawText.slice(0, 120));
+      return null;
     }
+
+    const data = JSON.parse(rawText);
+    const ans = cleanText(data.choices?.[0]?.message?.content || "");
+    if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) {
+      return { text: ans, fast: true };
+    }
+  } catch (e) {
+    console.log("Сбой Zveno AI:", e.message);
   }
+
+  return null;
+}
 
   try {
     const res = await fetch("https://" + "text.pollinations.ai/", {
