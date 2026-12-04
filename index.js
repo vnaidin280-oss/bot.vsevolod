@@ -223,7 +223,7 @@ async function run() {
     return;
   }
 
-  const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID).reverse().slice(0, 3);
+    const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID).reverse().slice(0, 3);
   feed.forEach(q => seenIds.add(q.id));
   saveSeen();
 
