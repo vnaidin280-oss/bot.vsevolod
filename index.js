@@ -121,7 +121,7 @@ async function generateAnswer(questionText) {
         "Authorization": `Bearer ${LLM_API_KEY}`
       },
       body: JSON.stringify({
-        model: "Qwen/Qwen2.5-72B-Instruct",
+        model: "Qwen/Qwen2.5-7B-Instruct:fastest",
         messages: [{ role: "user", content: prompt }],
         temperature: 0.75,
         max_tokens: 220
