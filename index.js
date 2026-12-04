@@ -90,11 +90,10 @@ function extractTextFromDoc(doc) {
   return parts.join(" ").trim();
 }
 
+const FREE_MODELS = ["openai", "openai-fast", "deepseek", "qwen-coder"];
+let modelIndex = 0;
+
 async function generateAnswer(questionText) {
-  if (!LLM_API_KEY) {
-    console.error("Ошибка: не задан LLM_API_KEY");
-    return null;
-  }
   if (!questionText || questionText.length < 4) return null;
   if (hasAny(questionText, BANNED_IN)) {
     console.log("Пропущено (стоп-слово):", questionText.slice(0, 40));
@@ -112,58 +111,33 @@ async function generateAnswer(questionText) {
 
 Вопрос пользователя: ${questionText}`;
 
-  try {
-    const apiUrl = 'https://' + 'api.mistral.ai/v1/chat/completions';
-    const res = await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${LLM_API_KEY}`
-      },
-      body: JSON.stringify({
-        model: "mistral-small-latest",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.75,
-        max_tokens: 220
-      })
-    });
+  for (let attempt = 0; attempt < FREE_MODELS.length; attempt++) {
+    const modelName = FREE_MODELS[(modelIndex + attempt) % FREE_MODELS.length];
+    try {
+      const apiUrl = 'https://' + 'text.pollinations.ai/';
+      const res = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: prompt }],
+          model: modelName,
+          seed: Math.floor(Math.random() * 100000)
+        })
+      });
 
-    const rawText = await res.text();
-    if (!res.ok) {
-      console.error("Ошибка API Mistral:", res.status, rawText.slice(0, 150));
-      return null;
-    }
+      const rawText = await res.text();
+      if (!res.ok) continue;
 
-    const data = JSON.parse(rawText);
-    let answer = cleanText(data.choices?.[0]?.message?.content || "");
-
-    if (!answer || answer.length < 15 || hasAny(answer, BANNED_OUT)) {
-      console.log("Ответ отфильтрован");
-      return null;
-    }
-    return answer;
-  } catch (err) {
-    console.error("Сбой нейросети:", err.message);
-    return null;
+      let answer = cleanText(rawText);
+      if (answer && answer.length >= 15 && !hasAny(answer, BANNED_OUT)) {
+        modelIndex = (modelIndex + attempt + 1) % FREE_MODELS.length;
+        return answer;
+      }
+    } catch (err) {}
   }
-}
 
-const COMMON_HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0",
-  "Accept": "*/*",
-  "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
-  "Origin": "https://otvet.mail.ru",
-  "Cookie": MAIL_COOKIE
-};
-async function fetchFeed() {
-  const host = "https://" + "otvet.mail.ru";
-  const res = await fetch(host + "/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0", {
-    method: "GET",
-    headers: { ...COMMON_HEADERS, "Referer": host + "/" }
-  });
-  if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
-  const json = await res.json();
-  return json?.result?.feed || [];
+  console.log("Не удалось получить быстрый ответ для:", questionText.slice(0, 40));
+  return null;
 }
 
 async function postAnswer(topicId, answerText) {
@@ -237,7 +211,7 @@ async function run() {
 
     const answer = await generateAnswer(fullQuestion);
     if (answer) {
-      await new Promise(r => setTimeout(r, 2000 + Math.floor(Math.random() * 1500)));
+      await new Promise(r => setTimeout(r, 2000 + Math.floor(Math.random() * 1000)));
       await postAnswer(q.id, answer);
       console.log(`✅ Ответили на [${q.id}]: ${answer}`);
     }
