@@ -148,7 +148,7 @@ const COMMON_HEADERS = {
 };
 
 async function fetchFeed() {
-  const url = "https://" + "otvet.mail.ru/api/topic/feed?limit=20&pos=0&dir=0&storage=new&sort=id&rank=0";
+  const url = "https://" + "otvet.mail.ru/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0";
   const res = await fetch(url, { headers: COMMON_HEADERS });
   if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
   const data = await res.json();
