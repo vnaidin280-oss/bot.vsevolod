@@ -113,22 +113,33 @@ async function generateAnswer(questionText) {
 Вопрос пользователя: ${questionText}`;
 
   try {
-    const res = await fetch(LLM_API_URL, {
+    const apiUrl = 'https://' + 'text.pollinations.ai/';
+    const res = await fetch(apiUrl, {
       method: "POST",
-            headers: {
-        "Accept": "application/vnd.github+json",
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${LLM_API_KEY}`,
-        "X-GitHub-Api-Version": "2022-11-28"
-      },
-
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: LLM_MODEL,
         messages: [{ role: "user", content: prompt }],
-        temperature: 0.75,
-        max_tokens: 220
+        model: "openai",
+        seed: Math.floor(Math.random() * 100000)
       })
     });
+
+    const rawText = await res.text();
+    if (!res.ok) {
+      console.error("Ошибка API нейросети:", res.status, rawText.slice(0, 120));
+      return null;
+    }
+
+    let answer = cleanText(rawText);
+    if (!answer || answer.length < 15 || hasAny(answer, BANNED_OUT)) {
+      console.log("Ответ отфильтрован:", answer.slice(0, 50));
+      return null;
+    }
+    return answer;
+  } catch (err) {
+    console.error("Сбой нейросети:", err.message);
+    return null;
+  }
 
     if (!res.ok) {
       console.error("Ошибка API нейросети:", res.status, await res.text());
