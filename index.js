@@ -2,7 +2,8 @@ const fs = require('fs');
 
 const MAIL_COOKIE = process.env.MAIL_COOKIE || '';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
-const LLM_API_URL = 'https://github.ai';
+const LLM_API_URL = 'https://' + 'models.github.ai/inference/chat/completions';
+
 const LLM_MODEL = 'openai/gpt-4o-mini';
 const MY_USER_ID = 342537393;
 const SEEN_FILE = './seen.json';
@@ -150,11 +151,11 @@ const COMMON_HEADERS = {
   "Origin": "https://otvet.mail.ru",
   "Cookie": MAIL_COOKIE
 };
-
 async function fetchFeed() {
-  const res = await fetch("https://otvet.mail.ru", {
+  const host = "https://" + "otvet.mail.ru";
+  const res = await fetch(host + "/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0", {
     method: "GET",
-    headers: { ...COMMON_HEADERS, "Referer": "https://otvet.mail.ru" }
+    headers: { ...COMMON_HEADERS, "Referer": host + "/" }
   });
   if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
   const json = await res.json();
@@ -162,6 +163,7 @@ async function fetchFeed() {
 }
 
 async function postAnswer(topicId, answerText) {
+  const host = "https://" + "otvet.mail.ru";
   const payload = {
     version: 0,
     visible_to: 0,
@@ -179,12 +181,12 @@ async function postAnswer(topicId, answerText) {
     topic_id: Number(topicId)
   };
 
-  const res = await fetch("https://otvet.mail.ru", {
+  const res = await fetch(host + "/api/topic/answers", {
     method: "POST",
     headers: {
       ...COMMON_HEADERS,
       "Content-Type": "application/json",
-      "Referer": `https://otvet.mail.ru{topicId}?reply`,
+      "Referer": `${host}/question/${topicId}?reply`,
       "mt-item-source": "post",
       "mt-item-source-id": String(topicId)
     },
