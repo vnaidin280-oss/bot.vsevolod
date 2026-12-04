@@ -119,12 +119,6 @@ async function refreshSession() {
     } catch (e) {}
   }
 }
-const GH_MODELS = [
-  "openai/gpt-4o-mini",
-  "meta/llama-3.3-70b-instruct",
-  "mistral-ai/mistral-small-2503",
-  "deepseek/deepseek-v3-0324"
-];
 let cachedZvenoModel = null;
 
 async function getFreeZvenoModel() {
@@ -192,28 +186,6 @@ async function generateAnswer(questionText) {
   } catch (e) {
     console.log("Сбой Zveno AI:", e.message);
   }
-
-  return null;
-}
-
-  try {
-    const res = await fetch("https://" + "text.pollinations.ai/", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: prompt }],
-        model: "openai",
-        seed: Math.floor(Math.random() * 100000)
-      })
-    });
-    const rawText = await res.text();
-    if (res.ok) {
-      const ans = cleanText(rawText);
-      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) return { text: ans, fast: false };
-    } else {
-      console.log(`Лимит API (${res.status})`);
-    }
-  } catch (e) {}
 
   return null;
 }
@@ -307,7 +279,6 @@ async function run() {
       await postAnswer(q.id, resObj.text);
       answeredCount++;
       console.log(`✅ Ответили на [${q.id}]: ${resObj.text}`);
-      if (!resObj.fast) break;
     }
   }
 }
