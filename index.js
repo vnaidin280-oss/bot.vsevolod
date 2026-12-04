@@ -118,9 +118,17 @@ async function refreshSession() {
     } catch (e) {}
   }
 }
+const GH_MODELS = [
+  "openai/gpt-4o-mini",
+  "meta/llama-3.3-70b-instruct",
+  "mistral-ai/mistral-small-2503",
+  "deepseek/deepseek-v3-0324"
+];
+let ghIdx = 0;
 
 async function generateAnswer(questionText) {
   if (!questionText || questionText.length < 4 || hasAny(questionText, BANNED_IN)) return null;
+
   const prompt = `Ты пишешь короткий живой ответ на форум от лица обычного пользователя: ${pick(SEVA_TITLES)}.
 Упомяни свою профессию примерно так: "${pick(SEVA_OPENERS)}"
 Можешь слегка связать тему с тем, что ты ${pick(SEVA_TOPICS)} (но только если это к месту).
@@ -132,32 +140,57 @@ async function generateAnswer(questionText) {
 
 Вопрос пользователя: ${questionText}`;
 
-  try {
-    const headers = { "Content-Type": "application/json" };
-    if (LLM_API_KEY && !/^(mstrl_|hf_|github_pat_)/.test(LLM_API_KEY)) headers["Authorization"] = `Bearer ${LLM_API_KEY}`;
+  if (LLM_API_KEY && LLM_API_KEY.startsWith("github_pat_")) {
+    for (let i = 0; i < GH_MODELS.length; i++) {
+      const model = GH_MODELS[(ghIdx + i) % GH_MODELS.length];
+      try {
+        const res = await fetch("https://" + "models.github.ai/inference/chat/completions", {
+          method: "POST",
+          headers: {
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${LLM_API_KEY}`,
+            "X-GitHub-Api-Version": "2022-11-28"
+          },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: "user", content: prompt }],
+            temperature: 0.75,
+            max_tokens: 220
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const ans = cleanText(data.choices?.[0]?.message?.content || "");
+          if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) {
+            ghIdx = (ghIdx + i + 1) % GH_MODELS.length;
+            return { text: ans, fast: true };
+          }
+        }
+      } catch (e) {}
+    }
+  }
 
-    const res = await fetch('https://' + 'text.pollinations.ai/', {
+  try {
+    const res = await fetch("https://" + "text.pollinations.ai/", {
       method: "POST",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         messages: [{ role: "user", content: prompt }],
         model: "openai",
         seed: Math.floor(Math.random() * 100000)
       })
     });
-
     const rawText = await res.text();
-    if (!res.ok) {
-      console.log(`Лимит или ошибка API (${res.status}):`, rawText.slice(0, 70));
-      return null;
+    if (res.ok) {
+      const ans = cleanText(rawText);
+      if (ans && ans.length >= 15 && !hasAny(ans, BANNED_OUT)) return { text: ans, fast: false };
+    } else {
+      console.log(`Лимит API (${res.status})`);
     }
+  } catch (e) {}
 
-    const answer = cleanText(rawText);
-    return (answer && answer.length >= 15 && !hasAny(answer, BANNED_OUT)) ? answer : null;
-  } catch (err) {
-    console.error("Сбой нейросети:", err.message);
-    return null;
-  }
+  return null;
 }
 
 async function fetchFeed() {
@@ -211,34 +244,47 @@ async function run() {
   await refreshSession();
   const feed = await fetchFeed();
 
+  const sorted = [...feed].sort((a, b) => Number(b.id) - Number(a.id));
+
   if (isFirstRun) {
-    const latest = feed.find(q => q.author?.id !== MY_USER_ID);
-    feed.forEach(q => seenIds.add(q.id));
+    const latest = sorted.find(q => q.author?.id !== MY_USER_ID);
+    sorted.forEach(q => seenIds.add(q.id));
     saveSeen();
     if (latest) {
       const bodyText = extractTextFromDoc(latest.content);
       const fullQ = bodyText ? `${latest.title}. ${bodyText}` : latest.title;
-      const ans = await generateAnswer(fullQ);
-      if (ans) { await postAnswer(latest.id, ans); console.log(`✅ Ответили на [${latest.id}]: ${ans}`); }
+      const resObj = await generateAnswer(fullQ);
+      if (resObj) {
+        await postAnswer(latest.id, resObj.text);
+        console.log(`✅ Ответили на [${latest.id}]: ${resObj.text}`);
+      }
     }
     return;
   }
 
-   const fresh = feed.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID);
-  feed.forEach(q => seenIds.add(q.id));
+  const fresh = sorted.filter(q => !seenIds.has(q.id) && q.author?.id !== MY_USER_ID);
+  sorted.forEach(q => seenIds.add(q.id));
   saveSeen();
 
-  const newest = fresh[0];
-  if (newest) {
-    const bodyText = extractTextFromDoc(newest.content);
-    const fullQ = bodyText ? `${newest.title}. ${bodyText}` : newest.title;
-    console.log(`Самый свежий вопрос [${newest.id}]: ${fullQ.slice(0, 60)}...`);
-    const ans = await generateAnswer(fullQ);
-    if (ans) {
-      await new Promise(r => setTimeout(r, 2000 + Math.floor(Math.random() * 1000)));
-      await postAnswer(newest.id, ans);
-      console.log(`✅ Ответили на [${newest.id}]: ${ans}`);
+  let answeredCount = 0;
+  for (const q of fresh) {
+    const bodyText = extractTextFromDoc(q.content);
+    const fullQ = bodyText ? `${q.title}. ${bodyText}` : q.title;
+    if (hasAny(fullQ, BANNED_IN)) continue;
+
+    if (answeredCount > 0) {
+      await new Promise(r => setTimeout(r, 3000));
+    }
+
+    console.log(`Новый вопрос [${q.id}]: ${fullQ.slice(0, 60)}...`);
+    const resObj = await generateAnswer(fullQ);
+    if (resObj) {
+      await postAnswer(q.id, resObj.text);
+      answeredCount++;
+      console.log(`✅ Ответили на [${q.id}]: ${resObj.text}`);
+      if (!resObj.fast) break;
     }
   }
 }
+
 run().catch(err => { console.error("Критическая ошибка:", err.message); process.exit(1); });
