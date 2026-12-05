@@ -1,3 +1,41 @@
+name: Seva Otvet Bot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Забираем код репозитория
+        uses: actions/checkout@v4
+
+      - name: Настраиваем Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Запускаем бота
+        env:
+          MAIL_COOKIE: ${{ secrets.MAIL_COOKIE }}
+        run: node index.js
+
+      - name: Сохраняем историю ответов
+        if: always()
+        run: |
+          git config --local user.email "bot@https://github.com"
+          git config --local user.name "Seva Bot"
+          git add seen.json
+          git diff --staged --quiet || (git commit -m "update seen" && git push)
+
       - name: Передаём эстафету следующей смене (24/7)
         if: always()
         env:
