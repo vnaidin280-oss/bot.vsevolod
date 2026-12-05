@@ -1,18 +1,22 @@
 name: Seva Otvet Bot
 
 on:
-  schedule:
-    - cron: '0,30 * * * *'
   workflow_dispatch:
+  schedule:
+    # Страховочный запуск раз в час (если эстафета вдруг прервётся)
+    - cron: '17 * * * *'
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+
     steps:
-      - name: Скачиваем код
+      - name: Забираем код репозитория
         uses: actions/checkout@v4
 
       - name: Настраиваем Node.js
@@ -23,13 +27,21 @@ jobs:
       - name: Запускаем бота
         env:
           MAIL_COOKIE: ${{ secrets.MAIL_COOKIE }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          GIGACHAT_AUTH_KEY: ${{ secrets.GIGACHAT_AUTH_KEY }}
         run: node index.js
 
-      - name: Сохраняем историю и сессию
+      - name: Сохраняем историю ответов
+        if: always()
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@https://github.com"
-          git add seen.json session.json
-          git diff --staged --quiet || git commit -m "Update state"
-          git push
+          git config --local user.email "bot@https://github.com"
+          git config --local user.name "Seva Bot"
+          git add seen.json
+          git diff --staged --quiet || (git commit -m "update seen" && git push)
+
+      - name: Передаём эстафету следующей смене (24/7)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 60
+          gh workflow run "bot.yml" --ref main
