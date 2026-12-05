@@ -129,10 +129,10 @@ async function refreshSession() {
     mergeCookies(res);
   } catch (e) {}
 }
-
 async function fetchFeed() {
   const host = "https://" + "otvet.mail.ru";
-  const res = await fetch(`${host}/api/feed?limit=20&filter=new`, {
+  // Если в вашей истории index.js был другой параметр (например /new или /main) — подставьте его сюда:
+  const res = await fetch(`${host}/api/feeds/feed/new?limit=20&os_name=Windows&platform=1&topic_snippet_type=FULL`, {
     method: "GET",
     headers: getHeaders({ "Referer": `${host}/` })
   });
