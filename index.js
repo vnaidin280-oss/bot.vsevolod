@@ -3,7 +3,7 @@ const fs = require('fs');
 
 const SEEN_FILE = './seen.json';
 const PHRASES_FILE = './phrases.json';
-const MY_USER_ID = 	297674589;
+const MY_USER_ID = 	270870369;
 
 let activeCookie = (process.env.MAIL_COOKIE || '').replace(/[\r\n\x00-\x1F\x7F]+/g, ' ').trim();
 
