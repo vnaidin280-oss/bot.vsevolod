@@ -9,6 +9,10 @@ permissions:
   contents: write
   actions: write
 
+concurrency:
+  group: seva-bot-24-7
+  cancel-in-progress: false
+
 jobs:
   run-bot:
     runs-on: ubuntu-latest
@@ -34,10 +38,14 @@ jobs:
           git config --local user.email "bot@https://github.com"
           git config --local user.name "Seva Bot"
           git add seen.json
-          git diff --staged --quiet || (git commit -m "update seen" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "update seen"
+            git pull --rebase origin main || true
+            git push
+          fi
 
       - name: Передаём эстафету следующей смене (24/7)
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
