@@ -6,7 +6,9 @@ on:
     - cron: '*/30 * * * *'
 
 permissions:
+permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: seva-bot-24-7
