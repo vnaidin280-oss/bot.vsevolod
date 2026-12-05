@@ -121,14 +121,36 @@ function mergeCookies(res) {
 
 async function refreshSession() {
   const host = "https://" + "otvet.mail.ru";
-  try {
-    const res = await fetch(`${host}/api/auth/refresh`, {
-      method: "POST",
-      headers: getHeaders({ "Referer": `${host}/` })
-    });
-    mergeCookies(res);
-  } catch (e) {}
+  const refMatch = activeCookie.match(/Auth-RefreshToken=([^;]+)/);
+  const refreshToken = refMatch ? refMatch[1] : '';
+
+  const tries = [
+    { url: `${host}/api/auth/refresh`, method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) },
+    { url: `${host}/api/auth/mailru`, method: "POST", body: JSON.stringify({}) },
+    { url: `${host}/api/auth/login`, method: "POST", body: JSON.stringify({ provider: "mailru" }) },
+    { url: `${host}/api/auth/session`, method: "GET" },
+    { url: `${host}/`, method: "GET" }
+  ];
+
+  for (const t of tries) {
+    try {
+      const res = await fetch(t.url, {
+        method: t.method,
+        headers: getHeaders(t.body ? { "Content-Type": "application/json" } : {}),
+        body: t.body
+      });
+      mergeCookies(res);
+      if (res.ok && t.method === "POST") {
+        const data = await res.json().catch(() => null);
+        const newTok = data?.result?.session_token || data?.result?.access_token || data?.session_token || data?.access_token;
+        if (newTok) {
+          activeCookie = activeCookie.replace(/(^|;\s*)Auth-SessionToken=[^;]*/, `$1Auth-SessionToken=${newTok}`);
+        }
+      }
+    } catch (e) {}
+  }
 }
+
 async function fetchFeed() {
   const url = "https://" + "otvet.mail.ru/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0";
   const res = await fetch(url, { headers: getHeaders() });
