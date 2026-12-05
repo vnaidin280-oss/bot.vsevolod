@@ -6,7 +6,6 @@ on:
     - cron: '*/30 * * * *'
 
 permissions:
-permissions:
   contents: write
   actions: write
 
