@@ -32,11 +32,11 @@ jobs:
       - name: Устанавливаем зависимости
         run: npm ci || npm install
 
-        - name: Запускаем бота
-     env:
-       MAIL_COOKIE: ${{ secrets.MAIL_COOKIE || secrets.MAIL_COOKIES }}
-       APINEX_KEY: ${{ secrets.APINEX_KEY }}
-     run: node index.js
+      - name: Запускаем бота
+        env:
+          MAIL_COOKIE: ${{ secrets.MAIL_COOKIE || secrets.MAIL_COOKIES }}
+          APINEX_KEY: ${{ secrets.APINEX_KEY }}
+        run: node index.js
 
       - name: Сохраняем историю ответов
         if: always()
@@ -51,7 +51,7 @@ jobs:
           fi
 
       - name: Передаём эстафету следующей смене (24/7)
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
