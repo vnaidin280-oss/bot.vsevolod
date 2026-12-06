@@ -166,15 +166,16 @@ async function generateCosmicAnswer(questionText) {
     .slice(0, 700);
 
   try {
-    const res = await fetch("https://apinex.bond", {
+       const res = await fetch("https://apinex.bond", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "curl/8.5.0",
         "Authorization": `Bearer ${APINEX_KEY}`
       },
       body: JSON.stringify({
         model: "free/glm-5.3-flash",
-
         temperature: 0.98,
         max_tokens: 300,
         messages: [
