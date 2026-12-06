@@ -330,7 +330,7 @@ async function run() {
         await postAnswer(q.id, text);
         console.log(`✅ Ответили на [${q.id}] [${source}]: ${text}`);
 
-        const delay = 35000 + Math.floor(Math.random() * 20000);
+        const delay = 1500 + Math.floor(Math.random() * 2000);
         await new Promise(r => setTimeout(r, delay));
       }
     } catch (e) {
