@@ -173,7 +173,8 @@ async function generateCosmicAnswer(questionText) {
         "Authorization": `Bearer ${APINEX_KEY}`
       },
       body: JSON.stringify({
-        model: "gpt-4o-mini",
+        model: "free/glm-5.3-flash",
+
         temperature: 0.98,
         max_tokens: 300,
         messages: [
