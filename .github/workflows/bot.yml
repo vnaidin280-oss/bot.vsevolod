@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  actions: write
 
 concurrency:
   group: seva-bot-24-7
@@ -35,7 +34,8 @@ jobs:
       - name: Запускаем бота
         env:
           MAIL_COOKIE: ${{ secrets.MAIL_COOKIE || secrets.MAIL_COOKIES }}
-          APINEX_KEY: ${{ secrets.APINEX_KEY || secrets.LLM_API_KEY }}
+          APINEX_KEY: ${{ secrets.APINEX_KEY || secrets.LLM_API_KEY || secrets.API_KEY }}
+          LLM_API_KEY: ${{ secrets.APINEX_KEY || secrets.LLM_API_KEY || secrets.API_KEY }}
         run: node index.js
 
       - name: Сохраняем историю ответов
