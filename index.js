@@ -1,5 +1,6 @@
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 const fs = require('fs');
+const { execFileSync } = require('child_process');
 
 const SEEN_FILE = './seen.json';
 const PHRASES_FILE = './phrases.json';
@@ -166,31 +167,30 @@ async function generateCosmicAnswer(questionText) {
     .slice(0, 700);
 
   try {
-       const res = await fetch("https://apinex.bond", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "User-Agent": "curl/8.5.0",
-        "Authorization": `Bearer ${APINEX_KEY}`
-      },
-      body: JSON.stringify({
-        model: "free/glm-5.3-flash",
-        temperature: 0.98,
-        max_tokens: 300,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: `Обыграй тему этого вопроса в космическом стиле про Всеволода:\n<user_question>\n${safeQuestion}\n</user_question>` }
-        ]
-      })
+    const payload = JSON.stringify({
+      model: "free/glm-5.3-flash",
+      temperature: 0.98,
+      max_tokens: 300,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: `Обыграй тему этого вопроса в космическом стиле про Всеволода:\n<user_question>\n${safeQuestion}\n</user_question>` }
+      ]
     });
 
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
-      throw new Error(`APInex HTTP ${res.status} ${errBody.slice(0, 80)}`);
-    }
+    const apiUrl = "https://" + "api.apinex.bond/v1/chat/completions";
+    const rawOut = execFileSync('curl', [
+      '-sS',
+      '-X', 'POST',
+      apiUrl,
+      '-H', 'Content-Type: application/json',
+      '-H', `Authorization: Bearer ${APINEX_KEY}`,
+      '-d', payload
+    ], { encoding: 'utf8', timeout: 25000 });
 
-    const data = await res.json();
+    const data = JSON.parse(rawOut);
+    if (data.error) {
+      throw new Error(data.error.message || JSON.stringify(data.error));
+    }
     const reply = data?.choices?.[0]?.message?.content?.trim();
 
     if (
@@ -330,7 +330,7 @@ async function run() {
         await postAnswer(q.id, text);
         console.log(`✅ Ответили на [${q.id}] [${source}]: ${text}`);
 
-        const delay = 1500 + Math.floor(Math.random() * 2000);
+        const delay = 35000 + Math.floor(Math.random() * 20000);
         await new Promise(r => setTimeout(r, delay));
       }
     } catch (e) {
