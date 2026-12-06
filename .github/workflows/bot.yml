@@ -35,7 +35,7 @@ jobs:
       - name: Запускаем бота
         env:
           MAIL_COOKIE: ${{ secrets.MAIL_COOKIE || secrets.MAIL_COOKIES }}
-          APINEX_KEY: ${{ secrets.APINEX_KEY }}
+          APINEX_KEY: ${{ secrets.APINEX_KEY || secrets.LLM_API_KEY }}
         run: node index.js
 
       - name: Сохраняем историю ответов
