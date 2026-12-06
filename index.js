@@ -247,34 +247,27 @@ async function generateCosmicAnswer(questionText) {
 }
 async function refreshSession() {
   const host = "https://" + "otvet.mail.ru";
-  const refMatch = activeCookie.match(/Auth-RefreshToken=([^;]+)/);
-  const refreshToken = refMatch ? refMatch[1] : '';
-
-  const tries = [
-    { url: `${host}/api/auth/refresh`, method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) },
-    { url: `${host}/api/auth/mailru`, method: "POST", body: JSON.stringify({}) },
-    { url: `${host}/api/auth/login`, method: "POST", body: JSON.stringify({ provider: "mailru" }) },
-    { url: `${host}/api/auth/session`, method: "GET" },
-    { url: `${host}/`, method: "GET" }
-  ];
-
-  for (const t of tries) {
-    try {
-      const res = await fetch(t.url, {
-        method: t.method,
-        headers: getHeaders(t.body ? { "Content-Type": "application/json" } : {}),
-        body: t.body
-      });
-      mergeCookies(res);
-      if (res.ok && t.method === "POST") {
-        const data = await res.json().catch(() => null);
-        const newTok = data?.result?.session_token || data?.result?.access_token || data?.session_token || data?.access_token;
-        if (newTok) {
-          activeCookie = activeCookie.replace(/(^|;\s*)Auth-SessionToken=[^;]*/, `$1Auth-SessionToken=${newTok}`);
-        }
+  try {
+    const res = await fetch(`${host}/`, {
+      method: "GET",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Cookie": activeCookie
       }
-    } catch (e) {}
-  }
+    });
+    mergeCookies(res);
+    const html = await res.text();
+    const jwtMatch = html.match(/eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/);
+    if (jwtMatch) {
+      if (/Auth-SessionToken=/.test(activeCookie)) {
+        activeCookie = activeCookie.replace(/(^|;\s*)Auth-SessionToken=[^;]*/, `$1Auth-SessionToken=${jwtMatch[0]}`);
+      } else {
+        activeCookie += `; Auth-SessionToken=${jwtMatch[0]}`;
+      }
+      console.log("🔄 Новый Auth-SessionToken успешно получен со страницы!");
+    }
+  } catch (e) {}
   syncCookieToGitHub();
 }
 
