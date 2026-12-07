@@ -2,7 +2,8 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 const fs = require('fs');
 
-const MAIL_COOKIE = process.env.MAIL_COOKIE || '';
+const RAW_COOKIE = process.env.MAIL_COOKIE || '';
+const MAIL_COOKIE = RAW_COOKIE.replace(/[\r\n]+/g, '').trim();
 const HISTORY_FILE = 'seen.json';
 
 const PHRASES = [
@@ -17,7 +18,7 @@ const PHRASES = [
   "ОФИЦИАЛЬНОЕ ПОСЛАНИЕ ОТ ВСЕВОЛОДА!!! 🪐🦎 Все рептилоиды обязаны явиться в подвал третьего подъезда для получения межзвёздных паспортов!!! 💀📜 Мухам вход бесплатный, батонам скидка 900 процентов!!! 🪰🥖",
   "Я ВСЕВОЛОД, ВЕРХОВНЫЙ ПОВЕЛИТЕЛЬ МЛЕЧНОГО ПОДЪЕЗДА!!! 🌌🚪 Сегодня Луна пожаловалась, что соседский домофон слишком громко пищит по ночам!!! 🌕📟 ТРЕБУЮ ТИШИНЫ В КОСМОСЕ!!! 😭",
   "Я ВСЕВОЛОД!!! 💀🥖 Объявляю батон независимым государством, расположенным между холодильником и второй космической скоростью!!! 🚀🪐 Рептилоиды уже подали заявку на гражданство!!! 🦎📑",
-  "ВНИМАНИЕ!!! 🛸🪰 Всеволод обнаружил подозрительную муху возле подъезда. Она летала по траектории созвездия Ориона и явно передавала сигналы рептилоидам!!! 🌌🦎 Я ВСЁ ЗАПИСАЛ!!! 📡😭",
+  "ВНИМАНИЕ!!! 🛸🪰 Всевод обнаружил подозрительную муху возле подъезда. Она летала по траектории созвездия Ориона и явно передавала сигналы рептилоидам!!! 🌌🦎 Я ВСЁ ЗАПИСАЛ!!! 📡😭",
   "Я ВЕЛИКИЙ ВСЕВОЛОД!!! 👑🚀 Требую немедленно объяснить, почему в моём подъезде отсутствует космический лифт на Юпитер!!! 🪐🚪 Кто отвечает за строительство?! БАТОНЫ?! 🥖💀",
   "ВСЕВОЛОД НА СВЯЗИ!!! 📡🗿 Рептилоиды установили секретный домофон в туманности Андромеды. Теперь каждый звонок открывает портал в подвал!!! 🦎🌀🚪 МУХИ УЖЕ ЭВАКУИРОВАЛИСЬ!!! 🪰😭",
   "Я ВСЕВОЛОД, ГЛАВНЫЙ ИНСПЕКТОР КОСМИЧЕСКИХ ПОДЪЕЗДОВ!!! 🚀📋 Обнаружил батон без прописки, муху без документов и рептилоида без тапочек!!! 🥖🪰🦎 ВСЕМ ВЫДАТЬ ВЫГОВОР!!!",
@@ -83,6 +84,38 @@ function getMyUserId(cookieStr) {
   }
 }
 
+async function fetchFeedItems() {
+  const res = await fetch('https://mail.ru', {
+    headers: {
+      'Cookie': MAIL_COOKIE,
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0',
+      'Accept': 'application/json, text/plain, */*',
+      'Referer': 'https://mail.ru'
+    }
+  });
+
+  const text = await res.text();
+  if (!text.trim().startsWith('<')) {
+    const json = JSON.parse(text);
+    return json?.result?.feed || [];
+  }
+
+  // Если API вернул HTML (например, с зарубежного IP), достаём ID постов прямо с главной страницы
+  const htmlRes = await fetch('https://mail.ru', {
+    headers: {
+      'Cookie': MAIL_COOKIE,
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+    }
+  });
+  const html = await htmlRes.text();
+  const ids = [...new Set([...html.matchAll(/\/question\/(\d{7,12})/g)].map((m) => m[1]))];
+  if (ids.length === 0) {
+    throw new Error(`Сайт вернул HTML без постов (HTTP ${htmlRes.status}): ${html.replace(/\s+/g, ' ').slice(0, 120)}`);
+  }
+  return ids.map((id) => ({ id, title: `Пост #${id}`, author: { id: 0 } }));
+}
+
 async function checkAndAnswer() {
   if (!MAIL_COOKIE) {
     console.log('❌ Ошибка: не задан MAIL_COOKIE в секретах репозитория!');
@@ -92,48 +125,30 @@ async function checkAndAnswer() {
   const myUserId = getMyUserId(MAIL_COOKIE);
 
   try {
-    const feedRes = await fetch('https://mail.ru', {
-      headers: {
-        'Cookie': MAIL_COOKIE,
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0',
-        'Accept': '*/*',
-        'Referer': 'https://otvet.mail.ru/',
-        'authorization': ''
-      }
-    });
-
-    if (feedRes.status === 401) {
-      console.log('⚠️ Ошибка 401 при чтении ленты: обновите MAIL_COOKIE в секретах!');
-      return;
-    }
-
-    const feedData = await feedRes.json();
-    const items = feedData?.result?.feed || [];
+    const items = await fetchFeedItems();
 
     for (const item of items) {
       const id = String(item.id || '');
       const title = item.title || '';
       const authorId = Number(item.author?.id || 0);
 
-      // Пропускаем уже отвеченные и свои собственные посты
       if (!id || answeredIds.has(id) || authorId === myUserId) continue;
 
       console.log(`🆕 Новый пост [${id}]: ${title.slice(0, 50)}...`);
       const replyText = getNextPhrase();
 
-      const postRes = await fetch('https://otvet.mail.ru/api/topic/answers', {
+      const postRes = await fetch('https://mail.ru', {
         method: 'POST',
         headers: {
           'Cookie': MAIL_COOKIE,
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0',
           'Content-Type': 'application/json',
-          'Accept': '*/*',
-          'Origin': 'https://otvet.mail.ru',
+          'Accept': 'application/json, text/plain, */*',
+          'Origin': 'https://mail.ru',
           'Referer': `https://mail.ru{id}?reply`,
           'mt-item-source': 'post',
           'mt-item-source-id': id,
-          'mt-lvid': 'undefined',
-          'authorization': ''
+          'mt-lvid': 'undefined'
         },
         body: JSON.stringify({
           version: 0,
@@ -159,12 +174,12 @@ async function checkAndAnswer() {
       }
 
       const resBody = await postRes.text();
-      if (postRes.ok && !resBody.includes('"error"')) {
+      if (postRes.ok && !resBody.trim().startsWith('<') && !resBody.includes('"error"')) {
         console.log(`✅ Ответ опубликован под [${id}]: ${replyText.slice(0, 55)}...`);
         answeredIds.add(id);
         saveHistory();
       } else {
-        console.log(`⚠️ Не удалось ответить на [${id}] (HTTP ${postRes.status}): ${resBody.slice(0, 140)}`);
+        console.log(`⚠️ Не удалось ответить на [${id}] (HTTP ${postRes.status}): ${resBody.replace(/\s+/g, ' ').slice(0, 140)}`);
       }
 
       await new Promise((r) => setTimeout(r, 15000));
@@ -175,7 +190,7 @@ async function checkAndAnswer() {
 }
 
 async function main() {
-  console.log(`🚀 Космический бот Императора Галактики Всеволода в эфире! (Ответы на посты без ИИ, фраз: ${PHRASES.length})`);
+  console.log(`🚀 Космический бот Императора Галактики Всеволода в эфире! (Без ИИ, фраз: ${PHRASES.length})`);
   const endTime = Date.now() + 28 * 60 * 1000;
   while (Date.now() < endTime) {
     await checkAndAnswer();
