@@ -3,7 +3,7 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const fs = require('fs');
 
 const MAIL_COOKIE = process.env.MAIL_COOKIE || '';
-const HISTORY_FILE = 'answered.json';
+const HISTORY_FILE = 'seen.json';
 
 const PHRASES = [
   "Я ВСЕВОЛОД!!! 🚀👑 Объявляю ГАЛАКТИЧЕСКИЙ ВЫГОВОР всем рептилоидам, которые проникли в подъезд №7 и начали перепрограммировать домофон через батон! 🦎🥖📟💀 МУХИ УЖЕ ВСЁ ЗНАЮТ!!! 🪰😭🌌",
@@ -72,18 +72,28 @@ function getNextPhrase() {
   return PHRASES[idx];
 }
 
+function getSessionToken(cookieStr) {
+  const match = cookieStr.match(/Auth-SessionToken=([^;]+)/);
+  return match ? match[1].trim() : '';
+}
+
 async function checkAndAnswer() {
   if (!MAIL_COOKIE) {
     console.log('❌ Ошибка: не задан MAIL_COOKIE в секретах репозитория!');
     return;
   }
 
+  const sessionToken = getSessionToken(MAIL_COOKIE);
+  const authHeader = sessionToken ? `Bearer ${sessionToken}` : '';
+
   try {
-    const feedRes = await fetch('https://mail.ru', {
+    const feedRes = await fetch('https://otvet.mail.ru/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0', {
       headers: {
         'Cookie': MAIL_COOKIE,
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0',
-        'Accept': 'application/json'
+        'Accept': '*/*',
+        'Referer': 'https://otvet.mail.ru/',
+        'authorization': authHeader
       }
     });
 
@@ -93,11 +103,11 @@ async function checkAndAnswer() {
     }
 
     const feedData = await feedRes.json();
-    const items = feedData.items || feedData.topics || feedData.data || [];
+    const items = feedData?.result?.feed || [];
 
     for (const item of items) {
-      const id = String(item.id || item.topicId || '');
-      const title = item.title || item.question || '';
+      const id = String(item.id || '');
+      const title = item.title || '';
       if (!id || answeredIds.has(id)) continue;
 
       console.log(`🆕 Новый вопрос [${id}]: ${title.slice(0, 50)}...`);
@@ -109,8 +119,10 @@ async function checkAndAnswer() {
           'Cookie': MAIL_COOKIE,
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0',
           'Content-Type': 'application/json',
-          'Origin': 'https://mail.ru',
-          'Referer': `https://mail.ru{id}`
+          'Accept': '*/*',
+          'Origin': 'https://otvet.mail.ru',
+          'Referer': `https://mail.ru{id}`,
+          'authorization': authHeader
         },
         body: JSON.stringify({
           topicId: Number(id),
@@ -129,10 +141,10 @@ async function checkAndAnswer() {
         saveHistory();
       } else {
         const errText = await postRes.text();
-        console.log(`⚠️ Не удалось ответить на [${id}] (HTTP ${postRes.status}): ${errText.slice(0, 100)}`);
+        console.log(`⚠️ Не удалось ответить на [${id}] (HTTP ${postRes.status}): ${errText.slice(0, 120)}`);
       }
 
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise((r) => setTimeout(r, 15000));
     }
   } catch (err) {
     console.log('⚠️ Ошибка сети:', err.message);
@@ -141,10 +153,10 @@ async function checkAndAnswer() {
 
 async function main() {
   console.log(`🚀 Космический бот Императора Галактики Всеволода в эфире! (Без ИИ, фраз в запасе: ${PHRASES.length})`);
-  const endTime = Date.now() + 12 * 60 * 1000;
+  const endTime = Date.now() + 28 * 60 * 1000;
   while (Date.now() < endTime) {
     await checkAndAnswer();
-    await new Promise((r) => setTimeout(r,3000));
+    await new Promise((r) => setTimeout(r, 25000));
   }
   console.log('🏁 Смена окончена, передаю эстафету дальше!');
 }
