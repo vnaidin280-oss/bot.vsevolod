@@ -72,9 +72,15 @@ function getNextPhrase() {
   return PHRASES[idx];
 }
 
-function getSessionToken(cookieStr) {
-  const match = cookieStr.match(/Auth-SessionToken=([^;]+)/);
-  return match ? match[1].trim() : '';
+function getMyUserId(cookieStr) {
+  try {
+    const match = cookieStr.match(/Auth-SessionToken=([^;]+)/);
+    if (!match) return 356237391;
+    const payload = JSON.parse(Buffer.from(match[1].split('.')[1], 'base64').toString('utf8'));
+    return Number(payload.id) || 356237391;
+  } catch (e) {
+    return 356237391;
+  }
 }
 
 async function checkAndAnswer() {
@@ -83,17 +89,16 @@ async function checkAndAnswer() {
     return;
   }
 
-  const sessionToken = getSessionToken(MAIL_COOKIE);
-  const authHeader = sessionToken ? `Bearer ${sessionToken}` : '';
+  const myUserId = getMyUserId(MAIL_COOKIE);
 
   try {
-    const feedRes = await fetch('https://otvet.mail.ru/api/topic/feed?limit=20&pos=0&dir=0&storage=main&sort=id&rank=0', {
+    const feedRes = await fetch('https://mail.ru', {
       headers: {
         'Cookie': MAIL_COOKIE,
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0',
         'Accept': '*/*',
         'Referer': 'https://otvet.mail.ru/',
-        'authorization': authHeader
+        'authorization': ''
       }
     });
 
@@ -108,12 +113,15 @@ async function checkAndAnswer() {
     for (const item of items) {
       const id = String(item.id || '');
       const title = item.title || '';
-      if (!id || answeredIds.has(id)) continue;
+      const authorId = Number(item.author?.id || 0);
 
-      console.log(`🆕 Новый вопрос [${id}]: ${title.slice(0, 50)}...`);
+      // Пропускаем уже отвеченные и свои собственные посты
+      if (!id || answeredIds.has(id) || authorId === myUserId) continue;
+
+      console.log(`🆕 Новый пост [${id}]: ${title.slice(0, 50)}...`);
       const replyText = getNextPhrase();
 
-      const postRes = await fetch('https://mail.ru', {
+      const postRes = await fetch('https://otvet.mail.ru/api/topic/answers', {
         method: 'POST',
         headers: {
           'Cookie': MAIL_COOKIE,
@@ -121,12 +129,27 @@ async function checkAndAnswer() {
           'Content-Type': 'application/json',
           'Accept': '*/*',
           'Origin': 'https://otvet.mail.ru',
-          'Referer': `https://mail.ru{id}`,
-          'authorization': authHeader
+          'Referer': `https://mail.ru{id}?reply`,
+          'mt-item-source': 'post',
+          'mt-item-source-id': id,
+          'mt-lvid': 'undefined',
+          'authorization': ''
         },
         body: JSON.stringify({
-          topicId: Number(id),
-          text: replyText
+          version: 0,
+          visible_to: 0,
+          content: {
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [{ type: 'text', text: replyText }],
+                attrs: { version: '0.0.150' }
+              }
+            ]
+          },
+          mentions: [],
+          topic_id: Number(id)
         })
       });
 
@@ -135,13 +158,13 @@ async function checkAndAnswer() {
         return;
       }
 
-      if (postRes.ok) {
-        console.log(`✅ Ответил на [${id}]: ${replyText.slice(0, 60)}...`);
+      const resBody = await postRes.text();
+      if (postRes.ok && !resBody.includes('"error"')) {
+        console.log(`✅ Ответ опубликован под [${id}]: ${replyText.slice(0, 55)}...`);
         answeredIds.add(id);
         saveHistory();
       } else {
-        const errText = await postRes.text();
-        console.log(`⚠️ Не удалось ответить на [${id}] (HTTP ${postRes.status}): ${errText.slice(0, 120)}`);
+        console.log(`⚠️ Не удалось ответить на [${id}] (HTTP ${postRes.status}): ${resBody.slice(0, 140)}`);
       }
 
       await new Promise((r) => setTimeout(r, 15000));
@@ -152,7 +175,7 @@ async function checkAndAnswer() {
 }
 
 async function main() {
-  console.log(`🚀 Космический бот Императора Галактики Всеволода в эфире! (Без ИИ, фраз в запасе: ${PHRASES.length})`);
+  console.log(`🚀 Космический бот Императора Галактики Всеволода в эфире! (Ответы на посты без ИИ, фраз: ${PHRASES.length})`);
   const endTime = Date.now() + 28 * 60 * 1000;
   while (Date.now() < endTime) {
     await checkAndAnswer();
