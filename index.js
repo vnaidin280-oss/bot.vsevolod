@@ -222,7 +222,7 @@ async function run() {
         if (hasAny(fullQ, BANNED_IN)) continue;
 
         console.log(`Новый вопрос [${q.id}]: ${fullQ.slice(0, 60)}...`);
-        const waitMs = Math.max(0, 15000 - (Date.now() - lastPostTime));
+        const waitMs = Math.max(0, 2000 - (Date.now() - lastPostTime));
         if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
         lastPostTime = Date.now();
 
